@@ -81,7 +81,7 @@ Default produces 6 commits maximum on the feature branch. Override `commit.granu
 | Auto-add reviewers | none (manual assignment) | `pr.reviewers` (comma list of usernames) |
 | Auto-add labels | none | `pr.labels` (comma list) |
 | Draft PR | `false` | `pr.draft` |
-| PR body template | uses the runbook's PR description block | `pr.body` |
+| PR body template | the structured template below | `pr.body` |
 | PR creation tool | `gh` CLI if available, otherwise show manual URL | `pr.tool` (`gh` / `glab` / `bb` / `manual`) |
 
 ### Multi-platform PR support
@@ -94,6 +94,53 @@ Default produces 6 commits maximum on the feature branch. Override `commit.granu
 | Azure DevOps | `az repos pr create` | If remote shows `dev.azure.com` or `visualstudio.com` |
 
 The agent autodetects from `git remote get-url origin` and picks the matching tool. If no matching tool is installed, falls back to printing the manual web URL.
+
+### PR body template
+
+The agent fills this build-tool-neutral template for every PR. Sections with nothing to report are kept with an explicit `None` (do not silently drop them — reviewers rely on the fixed shape). `{FROM}` / `{TO}` interpolate from the run; the `{TICKET}` line is included only when a ticket was supplied.
+
+````markdown
+## Upgrade Java {FROM} → {TO}
+
+**Ticket:** {TICKET}    **Risk:** <Low | Medium | High>    **Build tool:** <Gradle | Maven>
+
+### Core change
+- Java level `{FROM}` → `{TO}` (`<build-file knobs changed>`)
+- Build-tool / wrapper: `<old → new>`    JaCoCo: `<old → new>`    Jib: `<old → new>`
+
+### Security
+- <CVEs or vulnerable versions removed by the dependency bumps, or `None`>
+
+### Dependencies (runtime / compile scope)
+- `<group:artifact>` `<old → new>` — <reason>
+- <or `None`>
+
+### Test dependencies
+- `<group:artifact>` `<old → new>` — <reason; behaviour/API change reviewers should re-verify>
+- <or `None`>
+
+### Code fixes
+- `<path>` — <one-line behaviour-preserving description>
+- <or `None`>
+
+### CI & container
+- <CI workflow / Jib / Dockerfile changes, or `None`>
+
+### Known issues
+- <pre-existing failures, deferred items, or `None`>
+
+### Validation
+- Local compile: <pass | skipped — no local JDK | n/a>
+- Local build + tests: <pass | skipped | counts>
+- CI: <link / status>
+- Dev startup: <verified | pending>
+
+### Notes
+- Business logic changed: **0**
+- Full detail: see `<report.filename>` in this branch
+````
+
+Teams overriding `pr.body` replace the whole template; the agent still appends the report reference when `report.in_pr: true`. The **Test dependencies** section is mandatory and mirrors the test-dependency disclosure rule in the Impact Report and the upgrade report (see [runbook.md](runbook.md)).
 
 ---
 
