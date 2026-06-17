@@ -1,206 +1,322 @@
-# Gradle Java Version Upgrade Agent
+# Java Version Upgrade — dual-target (Claude Code + GitHub Copilot)
 
-> A discovery-first AI agent prompt for automating Java version upgrades in any Gradle-based Java service.  
-> Reads **your** project and determines what needs changing — nothing is assumed.
+> **Internal Java-upgrade automation** for Gradle- and Maven-based services. Supports any source version → any newer target version (8→11, 8→17, 8→21, 11→17, 11→21, 17→21, 17→25, 21→25, …) via a modular hop-matrix architecture. The build tool is auto-detected; all build-tool-specific commands and file shapes live in a single `build-tool-matrix.md` abstraction.
+>
+> **Two delivery surfaces, one source of truth.** Use it in **Claude Code** as an installable plugin OR in **VS Code GitHub Copilot Chat** as a prompt file. Both invoke the same runbook and the same compatibility matrices.
 
----
-
-## 🚀 What It Does
-
-This agent executes a complete, production-safe Java version upgrade (e.g., Java 17 → 21) by working through **11 structured phases**:
-
-| Phase | Type | Description |
-|---|---|---|
-| 0 | WRITE | Create isolated feature branch |
-| 1 | READ | Discover build files, dependencies, CI/CD, container config |
-| 2 | READ | Compatibility analysis — every pinned dependency checked |
-| 3 | WRITE | Upgrade Gradle wrapper, Java toolchain, JaCoCo, Jib |
-| 4 | WRITE | Dependency updates based on Phase 2 findings only |
-| 5 | WRITE | Source code fixes (imports, package renames, test mocks) |
-| 6 | WRITE | Container base image and JVM flag updates |
-| 7 | WRITE | CI/CD pipeline Java version update |
-| 8 | VERIFY | Full build validation + PR creation |
-| 9 | — | Post-deploy verification checklist |
-| 10 | ANALYSIS | Optional Java modernization opportunities |
-| 11 | WRITE | Generate `JAVA_UPGRADE_REPORT.md` audit report |
+📘 **Peer user guide on Confluence:** [Java Version Upgrade Agent — User Guide](https://nice-ce-cxone-prod.atlassian.net/wiki/spaces/IN/pages/3843720730/Java+Version+Upgrade+Agent+User+Guide)
 
 ---
 
-## ✅ Key Features
-
-- **Zero assumptions** — reads your actual project files before making any change
-- **Business logic untouched** — only build, dependency, and infrastructure changes
-- **Discovery-first** — Phase 1 fully reports findings before any writes begin
-- **Compatibility verified** — every pinned dependency checked against the target Java version
-- **BOM split-version detection** — catches the most common cause of post-upgrade `ClassNotFoundException`
-- **Container-aware** — handles Jib, Dockerfile, and JRE path updates
-- **CI/CD integration** — updates GitHub Actions workflows
-- **Corporate network safe** — detects local JDK first, avoids Foojay auto-download
-- **Full audit trail** — generates `JAVA_UPGRADE_REPORT.md` with every change documented
-- **Rollback plan included** — documents how to revert if issues arise post-deploy
-
----
-
-## 📋 Prerequisites
-
-Before running the agent, ensure:
-
-- [ ] A Gradle-based Java project with `build.gradle` or `build.gradle.kts`
-- [ ] Gradle wrapper at `gradle/wrapper/gradle-wrapper.properties`
-- [ ] Git repository initialized with a remote (`origin`)
-- [ ] An LLM with file read/write capability (Claude Sonnet 4.5+, GPT-4o, etc.)
-- [ ] JDK `TO_VERSION` installed locally *(optional — CI validates if not available)*
-
----
-
-## 🔧 Usage
-
-### Step 1 — Provide Input Parameters
-
-When starting the agent, confirm these three values:
-
-| Parameter | Example | Description |
-|---|---|---|
-| `FROM_VERSION` | `17` | Current Java version |
-| `TO_VERSION` | `21` | Target Java version |
-| `NEW_BASE_IMAGE` | `registry/java21:tag` | New container base image *(skip if no Jib/Dockerfile)* |
-
-### Step 2 — Run the Agent
-
-Copy the contents of `Gradle-Java-Version-Upgrade-Agent.md` and provide it to your LLM along with access to your repository files.
-
-The agent will:
-1. Ask you to confirm the input parameters above
-2. Run precondition checks
-3. Execute all 11 phases sequentially, pausing at key decision points
-4. Create a pull request and generate an upgrade report
-
-### Step 3 — Review the PR
-
-The agent creates a `Java-Version-Upgrade` feature branch and opens a PR targeting your default branch. Review the changes, verify CI passes, and merge.
-
----
-
-## 📁 File Structure
+## Architecture at a glance
 
 ```
-gradle-java-version-upgrade-agent/
-├── Gradle-Java-Version-Upgrade-Agent.md   # The agent prompt (primary artifact)
-├── README.md                              # This file
-└── examples/                             # (Optional) Example upgrade reports
-    └── JAVA_UPGRADE_REPORT_example.md
+java-version-migration-agent/
+├── plugins/java-upgrade/                       ← Claude Code plugin shell
+│   ├── .claude-plugin/plugin.json              ← Claude plugin manifest
+│   ├── commands/java-upgrade.md                ← /java-upgrade slash command (Claude)
+│   ├── agents/{discovery,verification}-agent.md ← Claude sub-agents (Task tool)
+│   └── skills/java-upgrade/                    ← KNOWLEDGE LAYER (shared)
+│       ├── SKILL.md                            ← Claude auto-trigger
+│       ├── runbook.md                          ← phase-by-phase orchestrator
+│       ├── compatibility/                      ← per-hop matrices + resolver
+│       ├── build-tool-matrix.md                ← Gradle ⇄ Maven abstraction
+│       ├── toolchain-matrix.md
+│       ├── ci-discovery.md
+│       ├── conventions.md
+│       └── image-convention.md
+│
+├── .github/                                    ← GitHub Copilot shell
+│   ├── prompts/java-upgrade.prompt.md          ← /java-upgrade in Copilot Chat
+│   └── copilot-instructions.md                 ← Copilot auto-trigger
+│
+├── .claude-plugin/marketplace.json             ← Claude marketplace manifest
+└── README.md
 ```
+
+| Layer | Files | Used by Claude? | Used by Copilot? |
+|---|---|---|---|
+| **Knowledge — orchestrator** | [runbook.md](plugins/java-upgrade/skills/java-upgrade/runbook.md) | ✅ | ✅ |
+| **Knowledge — version-pair compatibility** | [compatibility/](plugins/java-upgrade/skills/java-upgrade/compatibility/) | ✅ | ✅ |
+| **Knowledge — universal patterns** | [compatibility/_common.md](plugins/java-upgrade/skills/java-upgrade/compatibility/_common.md) | ✅ | ✅ |
+| **Knowledge — build tool (Gradle ⇄ Maven)** | [build-tool-matrix.md](plugins/java-upgrade/skills/java-upgrade/build-tool-matrix.md) | ✅ | ✅ |
+| **Knowledge — toolchain** | [toolchain-matrix.md](plugins/java-upgrade/skills/java-upgrade/toolchain-matrix.md) | ✅ | ✅ |
+| **Knowledge — CI** | [ci-discovery.md](plugins/java-upgrade/skills/java-upgrade/ci-discovery.md) | ✅ | ✅ |
+| **Knowledge — conventions** | [conventions.md](plugins/java-upgrade/skills/java-upgrade/conventions.md) | ✅ | ✅ |
+| **Knowledge — image** | [image-convention.md](plugins/java-upgrade/skills/java-upgrade/image-convention.md) | ✅ | ✅ |
+| **Claude slash command** | [commands/java-upgrade.md](plugins/java-upgrade/commands/java-upgrade.md) | ✅ | — |
+| **Claude auto-trigger** | [SKILL.md](plugins/java-upgrade/skills/java-upgrade/SKILL.md) | ✅ | — |
+| **Claude sub-agents** | [agents/](plugins/java-upgrade/agents/) | ✅ | — (runs inline) |
+| **Copilot slash prompt** | [.github/prompts/java-upgrade.prompt.md](.github/prompts/java-upgrade.prompt.md) | — | ✅ |
+| **Copilot auto-trigger** | [.github/copilot-instructions.md](.github/copilot-instructions.md) | — | ✅ |
+| **Claude marketplace** | [.claude-plugin/marketplace.json](.claude-plugin/marketplace.json) | ✅ | — |
+
+### Why split this way?
+
+Generalizing the original "Java 17→21" workflow to "any-to-any" required separating **orchestration** (generic phase sequence) from **knowledge** (version-pair-specific breaking changes). The orchestrator composes whatever hop files the resolver returns:
+
+| Request | Hop chain | Matrices loaded |
+|---|---|---|
+| 17 → 21 | `[17→21]` | `java-17-to-21.md` |
+| 11 → 21 | `[11→17, 17→21]` | both |
+| 8 → 21 | `[8→11, 11→17, 17→21]` | all three |
+| 17 → 25 | `[17→21, 21→25]` | both |
+
+When the same library appears in multiple matrices with different version floors, the **highest** wins.
+
+### Future-proofed
+
+Adding Java 29 = one new file `compatibility/java-25-to-29.md` + one row in `_resolver.md` + one row in `toolchain-matrix.md`. **Zero changes** to the runbook, SKILL, slash command, prompt file, or sub-agents.
 
 ---
 
-## 🎯 Supported Project Types
+## Use in GitHub Copilot (VS Code)
 
-| Feature | Supported |
+There are two install modes, depending on whether you want to keep this tool repo separate or vendor it into the target repo.
+
+### Mode A — Multi-root workspace (recommended for iteration)
+
+1. Open both the target service repo **and** this tool repo in the same VS Code window:
+   ```
+   File → Add Folder to Workspace…
+   ```
+2. Open Copilot Chat and switch to **Agent** mode (top-left mode dropdown).
+3. Type `/java-upgrade` — VS Code finds the prompt file because the tool repo is in the workspace.
+4. Provide the FROM/TO versions and (if needed) the new container image when prompted.
+
+> The prompt file references the knowledge files using `#file:` paths relative to the tool repo. VS Code resolves them automatically because the tool repo is loaded.
+
+### Mode B — Vendor into target repo (recommended for distribution)
+
+If you want a teammate to run the upgrade on a service without cloning this tool repo separately:
+
+```powershell
+# From the target service repo root:
+$tool = "C:\path\to\java-version-migration-agent"
+mkdir .github\prompts -Force | Out-Null
+Copy-Item $tool\.github\prompts\java-upgrade.prompt.md .github\prompts\
+Copy-Item $tool\.github\copilot-instructions.md .github\
+Copy-Item -Recurse $tool\plugins\java-upgrade\skills\java-upgrade .github\java-upgrade-knowledge
+Copy-Item -Recurse $tool\plugins\java-upgrade\agents .github\java-upgrade-knowledge\agents
+
+# Then update the #file: paths in .github\prompts\java-upgrade.prompt.md from
+#   ../../plugins/java-upgrade/skills/java-upgrade/…
+# to
+#   ../java-upgrade-knowledge/…
+```
+
+After that the developer just opens Copilot Chat in the target repo, types `/java-upgrade`, and runs the workflow.
+
+### Natural language (Copilot auto-trigger)
+
+In any repo where [.github/copilot-instructions.md](.github/copilot-instructions.md) is present, you can also just say:
+
+> Upgrade this service from Java 8 to Java 21.
+
+> Migrate the repo to JDK 17 using the standard al2023 base image.
+
+Copilot picks up the instructions, loads the same runbook + matrices, and runs the same approval-gated workflow.
+
+---
+
+## Use in Claude Code
+
+### Install (one-time, per developer)
+
+```
+/plugin marketplace add https://github.com/<your-org>/java-version-migration-agent
+/plugin install java-upgrade@company-java-tooling
+```
+
+To update later:
+
+```
+/plugin marketplace update company-java-tooling
+/plugin install java-upgrade@company-java-tooling
+```
+
+### Local testing without the marketplace
+
+While iterating on the plugin itself:
+
+```
+/plugin install --path C:\path\to\java-version-migration-agent\plugins\java-upgrade
+```
+
+…or drop the plugin folder contents into a target repo's `.claude/{skills,commands,agents}/` for in-repo testing.
+
+### Slash command (Claude)
+
+```
+/java-upgrade 17 21 369498121101.dkr.ecr.us-west-2.amazonaws.com/.../java/java21:al2023-v0.0
+```
+
+Omit any argument and the command will prompt you for it. Image is only needed if the repo uses Jib or a Dockerfile.
+
+| Flag | Effect |
 |---|---|
-| Single-module Gradle projects | ✅ |
-| Multi-module Gradle projects | ✅ |
-| Spring Boot applications | ✅ |
-| Kafka Streams services | ✅ |
-| AWS SDK v2 projects | ✅ |
-| Micrometer / Prometheus metrics | ✅ |
-| Jib containerization | ✅ |
+| `--no-pr` | Apply all changes/commits but skip push and PR creation |
+| `--strict` | Pause for approval after every WRITE phase (default is one gate after Phase 2) |
+| `--skip-local-build` | Don't run the local build (`./gradlew build` / `./mvnw install`) — rely on CI |
+| `--branch <name>` | Override the branch name from `conventions.md` |
+| `--target <branch>` | Override the PR base branch |
+| `--ticket <id>` | Provide a ticket ID for branch/commit templates using `{TICKET}` |
+
+### Natural language (Claude skill auto-loads)
+
+> Upgrade this service from Java 8 to Java 21.
+
+The skill triggers, asks for any missing inputs, and runs the same workflow.
+
+---
+
+## Phases (same on both platforms)
+
+| Phase | Type | What |
+|---|---|---|
+| 0 | WRITE | Create feature branch (name from `conventions.md`) |
+| 1 | READ | Discover build files, dependencies, CI/CD across all systems, container config |
+| 2 | READ | Compatibility analysis using the loaded hop matrices + common patterns |
+| — | **GATE** | **Impact Report — agent stops until you reply `approve`** |
+| 3 | WRITE | Build-tool wrapper + Java toolchain/release + JaCoCo + Jib (versions from `toolchain-matrix.md`) |
+| 4 | WRITE | Dependency edits — only what Phase 2 flagged, with BOM alignment |
+| 5 | WRITE | Source fixes (renamed packages, missing mocks, redundant loggers) |
+| 6 | WRITE | Container base image + JVM-flag cleanup (skipped if no container config) |
+| 7 | WRITE | CI/CD workflow updates for the detected CI systems (skipped if none) |
+| 8 | VERIFY | Full build (`./gradlew clean build` / `./mvnw clean install`), parse test results, commit/push/PR via detected git host |
+| 9 | — | Post-deploy verification checklist for the team |
+| 10 | ANALYSIS | Optional Java modernization opportunities (union from all loaded matrices) |
+| 11 | WRITE | Generate upgrade report (location from `conventions.md`), commit to branch |
+
+---
+
+## Approval gate (non-negotiable, both platforms)
+
+After Phase 2, the agent presents the **Impact Report** and prints exactly:
+
+> **Approval required**: reply `approve` to proceed with all WRITE phases, `cancel` to abort, or list specific items you want changed/removed from the plan before I continue.
+
+Nothing else happens until you reply. Revisions trigger another round.
+
+---
+
+## Configurable conventions
+
+Defaults live in [conventions.md](plugins/java-upgrade/skills/java-upgrade/conventions.md). Override per-repo by adding `.java-upgrade/overrides.md` at the repo root. Override per-invocation via slash-command flags.
+
+| Knob | Default                       | Override |
+|---|-------------------------------|---|
+| Branch name | `Upgrade-Java-Version`        | `branch.name` (templates support `{FROM}`, `{TO}`, `{TICKET}`) |
+| Branch base | repo default branch           | `branch.base` |
+| Commit style | plain                         | `commit.style: conventional` |
+| Commit granularity | one per WRITE phase           | `commit.granularity: single` |
+| Sign-off | off                           | `commit.signoff: true` |
+| PR title | `upgrade Java {FROM} → {TO}`  | `pr.title` |
+| PR draft | off                           | `pr.draft: true` |
+| Reviewers | none                          | `pr.reviewers: alice, bob` |
+| Labels | none                          | `pr.labels: deps, java-upgrade` |
+| Git host CLI | autodetected (`gh`/`glab`/`az`) | `pr.tool` |
+| Report filename | `JAVA_UPGRADE_REPORT.md`      | `report.filename` |
+
+---
+
+## Supported CI systems
+
+Detected and updated automatically (only if files are present in the repo):
+
+- GitHub Actions (`.github/workflows/`)
+- GitLab CI (`.gitlab-ci.yml`, `.gitlab/ci/`)
+- Jenkins (`Jenkinsfile`, `Jenkinsfile.*`, JCasC YAML)
+- Bitbucket Pipelines (`bitbucket-pipelines.yml`)
+- Azure Pipelines (`azure-pipelines.yml`, `.azure-pipelines/`)
+- CircleCI (`.circleci/config.yml`)
+- Buildkite (`.buildkite/pipeline.yml`)
+- Drone CI (`.drone.yml`)
+
+Build vs. promotion workflows are classified separately — promotion/deploy workflows are **not** modified. See [ci-discovery.md](plugins/java-upgrade/skills/java-upgrade/ci-discovery.md).
+
+---
+
+## Supported project shapes
+
+| Trait | Supported |
+|---|---|
+| Single-module Gradle (Groovy or Kotlin DSL) | ✅ |
+| Multi-module Gradle | ✅ |
+| Single-module Maven (`pom.xml`) | ✅ |
+| Multi-module Maven (reactor + parent POM) | ✅ (parent-POM-first resolution) |
+| Additional source roots (`integrationTest`, `it`, etc.) | ✅ — all roots grepped |
+| Mixed Java + Kotlin / Groovy modules | ✅ |
+| Spring Boot 2.x / 3.x | ✅ |
+| Kafka Streams services | ✅ (virtual-thread caution flagged) |
+| AWS / Azure / GCP SDK projects | ✅ (BOM split detection is family-agnostic) |
+| Jib containerization | ✅ (Gradle & Maven plugins) |
 | Dockerfile containerization | ✅ |
-| GitHub Actions CI/CD | ✅ |
-| JUnit 4 / JUnit 5 / Mockito | ✅ |
 
 ---
 
-## ⚠️ Known Pitfalls Handled
+## Pitfalls handled automatically
 
-The agent proactively checks and resolves these common failure modes:
+Detected and fixed (or flagged with remediation) by the agent on both platforms:
 
-| Pitfall | Description |
-|---|---|
-| **Gradle cache corruption** | First-run cache lock failure on Windows |
-| **Foojay SSL failure** | Corporate network blocks JDK auto-download — uses local JDK instead |
-| **BOM version split** | Mixed AWS SDK / Spring / Micrometer sub-module versions causing `ClassNotFoundException` |
-| **Missed test imports** | Package renames fixed in `src/main` but not `src/test` |
-| **Unmocked real clients** | Test methods that call real external client builders without `MockedStatic` |
-| **Hardcoded JRE paths** | Old Java version path in Jib JVM flags not updated for new base image |
-| **`-Xdebug` flag** | Deprecated no-op flag removed (logs startup warning in Java 21) |
-| **`mockito-inline` artifact** | Removed in Mockito 5 — functionality merged into `mockito-core` |
-| **Jackson Afterburner** | Uses `sun.misc.Unsafe` — replaced with Blackbird for Java 9+ |
-| **Micrometer package rename** | `io.micrometer.prometheus` → `io.micrometer.prometheusmetrics` in 1.13 |
+- Gradle cache corruption on first run (Windows)
+- Foojay SSL failure on corporate networks — uses local JDK directly
+- BOM version-split `ClassNotFoundException` at startup — Maven Central POM lookup if local dep tree blocked
+- Renamed imports missed in test files — both src AND test grep on every rename
+- Real external clients instantiated without mocking in tests — completeness scan
+- Hardcoded JRE paths in Jib JVM flags — inspect new image before updating
+- Deprecated/removed JVM flags per target Java version (`-Xdebug`, `-XX:+UseConcMarkSweepGC`, `--illegal-access`, `-XX:+UseBiasedLocking`, etc.)
+- `mockito-inline` artifact removal in Mockito 5
+- Jackson Afterburner → Blackbird (uses `sun.misc.Unsafe`)
+- Micrometer `prometheus` → `prometheusmetrics` rename in 1.13+
+- Java 8→11 JEE module removal (JAXB, JAX-WS, javax.annotation, etc.)
+- Java 11→17 SecurityManager deprecation, RMI Activation removal
+- Java 17→21 `Thread.stop/suspend/resume` runtime throw, virtual-thread Kafka Streams caution
 
 ---
 
-## 📊 Example Output
+## Maintaining this tool
 
-After a successful run, the agent produces:
+### Add a new compatibility matrix (e.g., when Java 29 ships)
 
-- **Feature branch**: `Java-Version-Upgrade`
-- **Pull request**: With detailed description of all changes
-- **Upgrade report**: `JAVA_UPGRADE_REPORT.md` committed to the branch
+1. Copy any existing `compatibility/java-N-to-M.md` as a template.
+2. Rename to `compatibility/java-25-to-29.md`.
+3. Fill the seven required sections (see [compatibility/README.md](plugins/java-upgrade/skills/java-upgrade/compatibility/README.md)).
+4. Add `29` to the `HOP_BOUNDARIES` list in [_resolver.md](plugins/java-upgrade/skills/java-upgrade/compatibility/_resolver.md).
+5. Add a row to the table in [_resolver.md](plugins/java-upgrade/skills/java-upgrade/compatibility/_resolver.md).
+6. Add the Java 29 row to [toolchain-matrix.md](plugins/java-upgrade/skills/java-upgrade/toolchain-matrix.md).
+7. PR. **No changes to runbook / SKILL / slash command / prompt file / agents needed.**
 
-### Example Summary Table from a Java 17 → 21 upgrade:
+### Add a new CI system
 
-| File | Phase | Change |
+Append a section to [ci-discovery.md](plugins/java-upgrade/skills/java-upgrade/ci-discovery.md) with paths + version reference patterns. Done — runbook picks it up.
+
+### Add a new naming convention
+
+Add the knob + default to [conventions.md](plugins/java-upgrade/skills/java-upgrade/conventions.md). Document the override key. Reference where it's consumed in the runbook.
+
+### Keep both shells in sync
+
+When changing the workflow itself (not the knowledge), update **both**:
+
+- [plugins/java-upgrade/commands/java-upgrade.md](plugins/java-upgrade/commands/java-upgrade.md) (Claude slash command)
+- [.github/prompts/java-upgrade.prompt.md](.github/prompts/java-upgrade.prompt.md) (Copilot prompt)
+
+They must remain functionally equivalent. The differences are:
+
+| Aspect | Claude command | Copilot prompt |
 |---|---|---|
-| `build.gradle` | 3 | Java toolchain → 21; Jib → 3.4.3; JaCoCo → 0.8.12 |
-| `gradle/wrapper/gradle-wrapper.properties` | 3 | Gradle 8.2.1 → 8.10.2 |
-| `gradle/scripts/dependencies.gradle` | 4 | Afterburner → Blackbird; Micrometer → 1.15.4; AWS SDK BOM → 2.31.78 |
-| `gradle/scripts/jib.gradle` | 6 | Removed `-Xdebug` |
-| `gradle.properties` | 6 | Base image → `java21:al2023-v0.0` |
-| `.github/workflows/test.yml` | 7 | `code-version: "21"` |
-| `.github/workflows/dev.yml` | 7 | `code-version: "21"` |
-| `src/.../CTIKStreamsConfig.java` | 5 | Micrometer import fix |
-| `src/.../BaseIVRIntegrationTest.java` | 5 | Micrometer import fix (test file) |
+| Argument syntax | `$ARGUMENTS` macro with positional args | Free-form natural language; agent parses it |
+| File references | `${CLAUDE_PLUGIN_ROOT}/...` | `#file:...` workspace paths |
+| Sub-agents | `Task` tool delegates to `agents/discovery-agent.md` / `verification-agent.md` | Inline — Copilot has no sub-agent tool |
+| Tool catalog | `Read`, `Grep`, `Bash`, `Edit`, `Write`, `WebFetch`, `Task` | `codebase`, `search`, `editFiles`, `runCommands`, `fetch`, `problems`, etc. |
+
+### Release a new plugin version
+
+Bump `version` in [.claude-plugin/marketplace.json](.claude-plugin/marketplace.json) and [plugins/java-upgrade/.claude-plugin/plugin.json](plugins/java-upgrade/.claude-plugin/plugin.json). Tag the commit. Claude teammates pick it up with `/plugin marketplace update`. Copilot teammates just `git pull`.
 
 ---
 
-## 🔄 Rollback Plan
+## Ownership
 
-If issues arise after deploying:
-
-**Container deployments (< 5 minutes):**
-1. Identify the last known-good image tag from your deployment system
-2. Revert the deployed image tag to that value
-
-**Build pipeline rollback:**
-1. Revert `TO_VERSION` → `FROM_VERSION` in the build workflow file
-2. Push to trigger a new `FROM_VERSION` build
-
----
-
-
-## 🤖 Compatible LLMs
-
-The agent prompt is designed for LLMs with:
-- File read/write tool access to the repository
-- Web search or `fetch_webpage` for dependency changelog lookups
-- Terminal/shell command execution capability
-
-| LLM | Compatibility |
-|---|---|
-| Claude Sonnet 4.5+ (GitHub Copilot) | ✅ Recommended |
-| Claude Opus 4 | ✅ |
-| GPT-4o with tools | ✅ |
-| Gemini 1.5 Pro with tools | ✅ |
-
----
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a branch: `git checkout -b feature/your-improvement`
-3. Make your changes to `Gradle-Java-Version-Upgrade-Agent.md`
-4. Test against a real Gradle project
-5. Submit a pull request with a description of what you improved and why
-
----
-
-## 📬 Feedback
-
-If you encounter a project pattern this agent doesn't handle, please open an issue with:
-- The dependency or configuration pattern that was missed
-- The Java version combination (`FROM` → `TO`)
-- The error or unexpected behavior observed
-
----
-
-_This agent prompt is fully discovery-driven. It reads your specific project first and applies only what is needed — no library names or file structures are assumed in advance._
+Owned by **Platform Engineering**. Open an issue or contact `platform-eng@company.internal` for questions, gaps in the matrices, new pitfalls hit in the wild, or new CI/convention support.
