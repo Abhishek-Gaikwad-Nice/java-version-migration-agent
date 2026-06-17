@@ -76,6 +76,8 @@ There are two install modes, depending on whether you want to keep this tool rep
 
 ### Mode A — Multi-root workspace (recommended for iteration)
 
+#### In VS Code
+
 1. Open both the target service repo **and** this tool repo in the same VS Code window:
    ```
    File → Add Folder to Workspace…
@@ -85,6 +87,22 @@ There are two install modes, depending on whether you want to keep this tool rep
 4. Provide the FROM/TO versions and (if needed) the new container image when prompted.
 
 > The prompt file references the knowledge files using `#file:` paths relative to the tool repo. VS Code resolves them automatically because the tool repo is loaded.
+
+#### In IntelliJ IDEA (or any JetBrains IDE)
+
+> Requires the JetBrains **GitHub Copilot** + **GitHub Copilot Chat** plugins (version that supports Agent mode and `.prompt.md` files — 2024.2+ recommended). If your Copilot plugin is older or doesn't pick up the prompt file, use **Mode B** below (vendor) and just drive it with natural language — the auto-trigger in `.github/copilot-instructions.md` still works.
+
+1. Install the **GitHub Copilot** and **GitHub Copilot Chat** plugins (*Settings → Plugins → Marketplace*) and sign in.
+2. Open the target service project. Then add this tool repo as an additional module inside the same IntelliJ project (this is the JetBrains equivalent of a VS Code multi-root workspace):
+   ```
+   File → New → Module from Existing Sources… → select the java-version-migration-agent folder → follow the wizard
+   ```
+   Both projects now appear side-by-side in the **Project** tool window.
+3. Open the **GitHub Copilot Chat** tool window (right sidebar) and switch the mode dropdown to **Agent**.
+4. Type `/java-upgrade` — the plugin resolves the prompt file from the added module.
+5. Provide the FROM/TO versions and (if needed) the new container image when prompted.
+
+> The `#file:` references in the prompt file resolve against any module root in the project, so no path edits are needed.
 
 ### Mode B — Vendor into target repo (recommended for distribution)
 
@@ -167,6 +185,40 @@ Omit any argument and the command will prompt you for it. Image is only needed i
 > Upgrade this service from Java 8 to Java 21.
 
 The skill triggers, asks for any missing inputs, and runs the same workflow.
+
+---
+
+## Ways to invoke the agent
+
+You don't have to remember a specific command — the agent triggers from a slash command **or** natural-language phrasing. All of the following are equivalent and work in **GitHub Copilot Chat (VS Code or IntelliJ)** *and* **Claude Code**, as long as the agent is available in the workspace.
+
+### Slash command
+
+```text
+/java-upgrade                                    # prompts you for FROM, TO, image
+/java-upgrade 21                                 # only TO — FROM is read from your build files
+/java-upgrade 17 21                              # FROM and TO
+/java-upgrade 11 21 <new-base-image>             # FROM, TO, and a new container image
+/java-upgrade 8 21 --no-pr                       # Claude flag: skip push & PR creation
+/java-upgrade 17 25 --strict --ticket JIRA-1234  # Claude flags: per-phase gates + ticket templating
+```
+
+> Flags (`--no-pr`, `--strict`, `--skip-local-build`, `--branch`, `--target`, `--ticket`) are Claude-specific. In Copilot, mention the equivalent intent in plain English (e.g. "don't open a PR", "pause after every phase").
+
+### Natural language (preferred for most users)
+
+Any of these will trigger the same workflow:
+
+- *"Upgrade this service from Java 17 to 21."*
+- *"Upgrade Java version to 21."*
+- *"Migrate this repo to JDK 17."*
+- *"Bump Java in this project to 21."*
+- *"Move this codebase to Java 25."*
+- *"Run a Java upgrade from 8 to 21."*
+- *"Help me migrate to Java 25 using the standard al2023 base image."*
+- *"I need to upgrade Java; target version is 21."*
+
+If you only give the **target** version, the agent reads the current Java version from your build files (Phase 1) and uses that as FROM. If anything is missing or ambiguous, it asks before doing anything.
 
 ---
 
@@ -319,4 +371,4 @@ Bump `version` in [.claude-plugin/marketplace.json](.claude-plugin/marketplace.j
 
 ## Ownership
 
-Owned by **Platform Engineering**. Open an issue or contact `platform-eng@company.internal` for questions, gaps in the matrices, new pitfalls hit in the wild, or new CI/convention support.
+Owned by **Data Streams**. Open an issue or contact [CXone_Platform_DataStreams@nice.com](mailto:CXone_Platform_DataStreams@nice.com) for questions, gaps in the matrices, new pitfalls hit in the wild, or new CI/convention support.
