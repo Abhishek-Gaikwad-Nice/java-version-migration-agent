@@ -1,7 +1,7 @@
 # Java Version Upgrade Runbook — Generic Orchestrator
 
-> **Reusable, discovery-driven workflow** for upgrading the Java version in any Gradle-based service from any version to any version.
-> Knowledge is split into companion files (compatibility matrices, toolchain matrix, CI patterns, conventions). This file orchestrates them — it contains no version-specific data.
+> **Reusable, discovery-driven workflow** for upgrading the Java version in any Gradle- or Maven-based service from any version to any version.
+> Knowledge is split into companion files (compatibility matrices, build-tool matrix, toolchain matrix, CI patterns, conventions). This file orchestrates them — it contains no version-specific or build-tool-specific data. Every concrete command or file path is resolved through [build-tool-matrix.md](build-tool-matrix.md).
 
 ---
 
@@ -33,15 +33,16 @@ Confirm with the user before starting:
 
 ## RUNTIME RESOURCES TO LOAD
 
-Load these files **once** at the start of every run. They are the source of truth for everything version-specific or convention-specific. The runbook itself never hardcodes values they cover.
+Load these files **once** at the start of every run. They are the source of truth for everything version-specific, build-tool-specific, or convention-specific. The runbook itself never hardcodes values they cover.
 
 1. **Compatibility matrices** — resolve the hop chain using [compatibility/_resolver.md](compatibility/_resolver.md), then load every matrix file in the chain plus [compatibility/_common.md](compatibility/_common.md).
-2. **Toolchain matrix** — [toolchain-matrix.md](toolchain-matrix.md) for Gradle / JaCoCo / Jib minimums keyed by `TO_VERSION`.
-3. **CI discovery patterns** — [ci-discovery.md](ci-discovery.md) for CI system file paths and version-reference patterns.
-4. **Conventions** — [conventions.md](conventions.md) for branch/commit/PR/report formatting. Apply any `.java-upgrade/overrides.md` from the repo on top of the defaults.
-5. **Image convention** — [image-convention.md](image-convention.md) for `NEW_BASE_IMAGE` validation and auto-derivation rules.
+2. **Build-tool matrix** — [build-tool-matrix.md](build-tool-matrix.md) maps every neutral operation/file/command in this runbook to its concrete Gradle **and** Maven form. Detect the build tool first (see Preconditions), then resolve all build-tool-specific steps through this file.
+3. **Toolchain matrix** — [toolchain-matrix.md](toolchain-matrix.md) for Gradle / Maven / JaCoCo / Jib minimums keyed by `TO_VERSION`.
+4. **CI discovery patterns** — [ci-discovery.md](ci-discovery.md) for CI system file paths and version-reference patterns.
+5. **Conventions** — [conventions.md](conventions.md) for branch/commit/PR/report formatting. Apply any `.java-upgrade/overrides.md` from the repo on top of the defaults.
+6. **Image convention** — [image-convention.md](image-convention.md) for `NEW_BASE_IMAGE` validation and auto-derivation rules.
 
-Echo the resolved hop chain, the effective Gradle/JaCoCo/Jib minimums, the effective conventions, and the list of CI files found at the top of the Phase 1 report so the user can sanity-check.
+Echo the detected **build tool**, the resolved hop chain, the effective build-tool/JaCoCo/Jib minimums, the effective conventions, and the list of CI files found at the top of the Phase 1 report so the user can sanity-check.
 
 ---
 
@@ -49,10 +50,10 @@ Echo the resolved hop chain, the effective Gradle/JaCoCo/Jib minimums, the effec
 
 Stop and report if any of these fail:
 
-- [ ] `build.gradle` or `build.gradle.kts` exists at the project root
-- [ ] The Gradle wrapper exists at `gradle/wrapper/gradle-wrapper.properties`
-- [ ] `./gradlew --version` runs successfully
-- [ ] The current Java version declared in `build.gradle` matches `FROM_VERSION` (via `sourceCompatibility`, `targetCompatibility`, or `toolchain`)
+- [ ] **Build tool detected** — a Gradle build (`build.gradle` / `build.gradle.kts`) **or** a Maven build (`pom.xml`) exists at the project root. Use [build-tool-matrix.md](build-tool-matrix.md) §1 to detect. If both exist, ask the user which is authoritative. If neither exists, stop.
+- [ ] The build tool's wrapper exists (Gradle: `gradle/wrapper/gradle-wrapper.properties`; Maven: `.mvn/wrapper/maven-wrapper.properties`). If absent, note it — a wrapper should be added — but do not block.
+- [ ] The "print tool version" command for the detected tool (build-tool-matrix §2) runs successfully.
+- [ ] The current Java version declared in the build files matches `FROM_VERSION` (Gradle: `sourceCompatibility`/`targetCompatibility`/`toolchain`; Maven: `maven.compiler.release`/`source`/`target` or compiler-plugin config).
 - [ ] **JDK `TO_VERSION` discovery** — run the OS-appropriate detection below. If found, record the path. If not, do **not** block — skip local build verification (Phase 3.5 and Phase 8) and rely on CI.
 
 ### JDK detection (OS-aware)
@@ -89,7 +90,7 @@ Apply the **branch conventions** loaded from [conventions.md](conventions.md). D
 git remote show origin | grep "HEAD branch"   # capture <default-branch>
 git checkout <default-branch>
 git pull origin <default-branch>
-git checkout -b <branch.name>                 # default: Java-Version-Upgrade-using-plugin
+git checkout -b <branch.name>                 # default: Upgrade-Java-Version
 git branch --show-current                      # verify
 ```
 
@@ -105,7 +106,9 @@ All file changes from Phase 3 onward commit to this branch.
 
 ### 1.1 — Build files
 
-Read fully (note absence rather than skipping silently):
+Resolve the build tool's file set from [build-tool-matrix.md](build-tool-matrix.md) §3, then read fully (note absence rather than skipping silently):
+
+**Gradle:**
 
 - `build.gradle` / `build.gradle.kts`
 - `settings.gradle` / `settings.gradle.kts`
@@ -115,14 +118,23 @@ Read fully (note absence rather than skipping silently):
 - Every subproject `build.gradle` if multi-module (see [compatibility/_common.md](compatibility/_common.md) section 9)
 - Every additional source root declared in `sourceSets` (see [compatibility/_common.md](compatibility/_common.md) section 8)
 
-Extract and report:
+**Maven:**
+
+- Root / parent `pom.xml` (including the `<properties>`, `<dependencyManagement>`, `<pluginManagement>`, and `<build><plugins>` blocks)
+- Every child module `pom.xml` listed under `<modules>` (see [compatibility/_common.md](compatibility/_common.md) section 9)
+- Any imported BOM POMs (`<scope>import</scope>`)
+- `.mvn/wrapper/maven-wrapper.properties`, `.mvn/maven.config`, `.mvn/jvm.config` if present
+- Extra source roots declared via `build-helper-maven-plugin` or the `src/it/java` failsafe convention (section 8)
+- **Parent-POM-first note:** if the project inherits from a corporate/platform parent POM, record its coordinates and version — the Java level and dependency management usually live there and must be upgraded first (build-tool-matrix §4).
+
+Extract and report (build-tool-neutral):
 
 - The exact syntax of the Java version declaration (and which file declares it)
-- Gradle wrapper version
+- Build-tool version (Gradle wrapper version / Maven version from wrapper or parent)
 - Every plugin and its pinned version — **note whether any are unmaintained or have known build-tool version constraints**
 - Every dependency with an **explicit hardcoded version** (do not list BOM-managed entries — those have no version string in source)
-- Container configuration: `Dockerfile` location (recursive search), Jib config location, `sourceImage`/`baseImage` in `gradle.properties`, hardcoded JRE paths in any JVM flag
-- Dead artifacts: variables defined but never referenced, globally-excluded dependencies still declared, commented-out legacy configurations (see [compatibility/_common.md](compatibility/_common.md) section 16)
+- Container configuration: `Dockerfile` location (recursive search), Jib config location, `sourceImage`/`baseImage` in properties, hardcoded JRE paths in any JVM flag
+- Dead artifacts: variables/properties defined but never referenced, globally-excluded dependencies still declared, commented-out legacy configurations (see [compatibility/_common.md](compatibility/_common.md) section 16)
 
 ### 1.2 — CI/CD files
 
@@ -132,9 +144,14 @@ If no CI files are found across all systems, note: *"No CI/CD files found — Ph
 
 ### 1.3 — Project structure
 
-- Single-module or multi-module (with sub-project names)
-- Packaging: `bootJar` / `jar` / library / WAR / other
-- Source roots: every entry declared in `sourceSets` (Java + Groovy + Kotlin if mixed)
+- Single-module or multi-module (with sub-project / reactor-module names)
+- Packaging: `bootJar` / `jar` / library / WAR / other (Gradle) or `<packaging>jar|war|pom</packaging>` (Maven)
+- Source roots: every entry declared in `sourceSets` (Gradle) or via `build-helper`/failsafe convention (Maven), Java + Groovy + Kotlin if mixed
+- **Project type (mandatory, blocking)** — classify the artifact as exactly one of:
+  - **Deployable service** — produces a runnable application or container image. Signals (any one): a `Dockerfile`, Kubernetes/Helm manifests, a Jib/container config, an executable packaging (Spring Boot `bootJar`/`bootWar`, an application `main` class wired through an application/shadow/assembly/`spring-boot` plugin), or `<packaging>war</packaging>`.
+  - **Library / shared artifact** — published as a JAR/POM for other projects to consume. Signals: plain `jar` packaging or `<packaging>jar|pom</packaging>` with **no** container config and **no** executable entrypoint.
+
+  This classification drives whether Phase 6 (container image) runs. It **must** resolve to exactly one type. If the signals are ambiguous or conflicting (e.g., a `jar` library that also ships a Dockerfile), do **not** guess — record it as a blocking item and ask the user to confirm the intended type before leaving Phase 1. Leaving the project type unresolved is a blocking error.
 
 ### 1.4 — Test framework
 
@@ -184,6 +201,16 @@ For every package-rename or removed-class entry in the matrix files, grep both `
 
 **Output a prioritized list of required changes with severities (Blocking / High / Medium / Low). Make no changes.**
 
+Also assign an **overall risk classification** for the upgrade as a whole, using a build-tool-neutral rubric:
+
+| Risk | Criteria (any one matches) |
+|---|---|
+| **Low** | All pinned dependencies already satisfy the target floors; no removed/deprecated API matches in src or test; no build-tool/plugin major bump required. |
+| **Medium** | Dependency or plugin upgrades required but all have compatible published versions; mechanical source fixes only; no environment mismatch. |
+| **High** | A `BLOCKING` dependency with no compatible version; removed-API usage needing real code changes; or a detected mismatch between the local, CI, and container Java versions. |
+
+Each change in the prioritized list carries its own per-item severity **and** a short risk note (what could break and how it was verified).
+
 ---
 
 ## APPROVAL GATE (hard stop)
@@ -192,12 +219,13 @@ Present a consolidated **Impact Report** to the user with:
 
 - Effective conventions (branch, commit, PR, report) from [conventions.md](conventions.md)
 - Resolved hop chain and matrix files loaded
+- Project type (deployable service | library / shared artifact) — and whether Phase 6 will run
 - Toolchain decisions (Gradle/JaCoCo/Jib target versions)
-- All dependency upgrades planned (artifact, old → new, reason, severity, evidence URL)
-- All source file edits planned (path, summary)
+- All dependency upgrades planned (artifact, old → new, reason, severity, risk note, evidence URL)
+- All source file edits planned (path, summary, severity)
 - All container/Jib/Dockerfile edits planned
 - All CI workflow edits planned
-- Files-to-be-modified count and one-line risk summary
+- Files-to-be-modified count and the **overall risk classification (Low / Medium / High)** with one-line rationale
 
 End with this exact prompt:
 
@@ -209,31 +237,39 @@ End with this exact prompt:
 
 ## PHASE 3 — Toolchain Upgrade (WRITE)
 
-Apply **only** these changes. Use [toolchain-matrix.md](toolchain-matrix.md) to pick the recommended versions.
+Apply **only** these changes. Use [toolchain-matrix.md](toolchain-matrix.md) to pick the recommended versions and [build-tool-matrix.md](build-tool-matrix.md) for the exact commands and declaration syntax of the detected build tool.
 
-### 3.1 — Gradle wrapper
+### 3.1 — Build-tool wrapper
 
-The wrapper upgrade must **regenerate the wrapper scripts**, not just edit the `gradle-wrapper.properties` `distributionUrl`. The shipped `gradlew` / `gradlew.bat` from older Gradle versions can fail on edge cases (newer POSIX shells, Windows path handling, classpath escaping). Always run the wrapper task itself:
+The wrapper upgrade must **regenerate the wrapper scripts**, not just edit the version pin in the properties file. Shipped wrapper scripts from older tool versions can fail on edge cases (newer POSIX shells, Windows path handling, classpath escaping). Always run the wrapper regeneration commands from [build-tool-matrix.md](build-tool-matrix.md) §6.
+
+**Gradle** — run twice (first downloads the distribution; second regenerates `gradlew`, `gradlew.bat`, `gradle-wrapper.jar`):
 
 ```bash
 ./gradlew wrapper --gradle-version=<RECOMMENDED_FROM_TOOLCHAIN_MATRIX> --distribution-type=bin
 ./gradlew wrapper --gradle-version=<RECOMMENDED_FROM_TOOLCHAIN_MATRIX> --distribution-type=bin
 ```
 
-Run the command twice — the first invocation downloads the new distribution; the second regenerates `gradlew`, `gradlew.bat`, and `gradle-wrapper.jar` using the new version's templates.
+**Maven** — regenerates `mvnw`, `mvnw.cmd`, and `.mvn/wrapper/maven-wrapper.properties`:
+
+```bash
+./mvnw -N wrapper:wrapper -Dmaven=<RECOMMENDED_FROM_TOOLCHAIN_MATRIX>
+```
 
 Verify after running:
 
-- [ ] `gradle/wrapper/gradle-wrapper.properties` `distributionUrl` points to the new version.
-- [ ] `gradle/wrapper/gradle-wrapper.jar` was modified (binary changed).
-- [ ] `gradlew` and `gradlew.bat` were modified (script bodies regenerated).
-- [ ] `./gradlew --version` reports the new Gradle version.
+- [ ] The wrapper properties file points to the new version.
+- [ ] The wrapper jar (Gradle) was modified (binary changed). *(Maven has no wrapper jar in newer wrapper distributions — skip this check for Maven.)*
+- [ ] The wrapper scripts (`gradlew`/`gradlew.bat` or `mvnw`/`mvnw.cmd`) were modified (script bodies regenerated).
+- [ ] The "print tool version" command (build-tool-matrix §2) reports the new version.
 
-If the wrapper task cannot run locally (no JDK, network restrictions), the agent must explicitly flag this in the Impact Report under "Issues Encountered" — do **not** silently fall back to editing only `gradle-wrapper.properties`. That produces a broken wrapper that fails on first clean clone.
+If the wrapper task cannot run locally (no JDK, network restrictions), the agent must explicitly flag this in the Impact Report under "Issues Encountered" — do **not** silently fall back to editing only the properties file. That produces a broken wrapper that fails on first clean clone.
 
-### 3.2 — Java toolchain declaration
+### 3.2 — Java version declaration
 
-Replace whatever form the Java version declaration uses with the modern Toolchain API:
+Replace whatever form the Java version declaration uses with the modern form for the detected build tool, per [build-tool-matrix.md](build-tool-matrix.md) §4.
+
+**Gradle** — Toolchain API:
 
 ```groovy
 java {
@@ -243,38 +279,51 @@ java {
 }
 ```
 
-Apply to **every** `build.gradle` declaring a Java version (multi-module). Remove now-redundant `sourceCompatibility` / `targetCompatibility` lines that conflict with the toolchain block.
+Remove now-redundant `sourceCompatibility` / `targetCompatibility` lines. Apply to **every** `build.gradle` declaring a Java version (multi-module).
+
+**Maven** — `<maven.compiler.release>` on the parent POM `<properties>` (children inherit):
+
+```xml
+<properties>
+    <maven.compiler.release><TO_VERSION></maven.compiler.release>
+</properties>
+```
+
+Remove now-redundant `<maven.compiler.source>` / `<maven.compiler.target>` and any `<source>`/`<target>` in an explicit `maven-compiler-plugin` config (replace with `<release>`). **Update the parent POM first** — child modules inherit; only override a child when it genuinely must differ.
 
 **Also update every other file that declares or references the Java version number** — this commonly includes:
 
-- `gradle.properties`: keys like `javaSourceCompatibility`, `javaTargetCompatibility`, `javaVersion`, or any custom property interpolated into build scripts.
-- `ext { ... }` blocks: variables like `javaVersion = JavaVersion.VERSION_XX`.
-- Subproject `build.gradle` files that set `sourceCompatibility` / `targetCompatibility` independently.
+- Properties: Gradle `gradle.properties` keys (`javaVersion`, `javaSourceCompatibility`, …) or Maven `<properties>` custom keys interpolated into the build.
+- `ext { ... }` blocks (Gradle): variables like `javaVersion = JavaVersion.VERSION_XX`.
+- Subproject `build.gradle` / child `pom.xml` files that set the Java level independently.
 - Any `.properties` or `.yml` file that a CI or build script reads for the Java version.
 
 Search the entire project for `FROM_VERSION` in the context of Java declarations:
 
 ```bash
 grep -rn "${FROM_VERSION}\|VERSION_${FROM_VERSION}\|java${FROM_VERSION}\|jdk-${FROM_VERSION}\|jdk${FROM_VERSION}" . \
-  --include="*.gradle" --include="*.properties" --include="*.yml" --include="*.yaml" --include="*.kts"
+  --include="*.gradle" --include="*.kts" --include="*.properties" --include="*.xml" --include="*.yml" --include="*.yaml"
 ```
 
 Every match that represents a Java version declaration must be updated to `TO_VERSION`. Missing even one causes runtime/build inconsistencies.
 
 ### 3.3 — JaCoCo (if present)
 
-Update `jacoco { toolVersion = "<MIN_FROM_TOOLCHAIN_MATRIX>" }` only if the current value is below the minimum. Do not downgrade.
+Update the JaCoCo version only if the current value is below the minimum in [toolchain-matrix.md](toolchain-matrix.md). Gradle: `jacoco { toolVersion = "<MIN>" }`. Maven: `jacoco-maven-plugin` `<version>`. Do not downgrade.
 
 ### 3.4 — Jib plugin (if present)
 
-Update plugin version per [toolchain-matrix.md](toolchain-matrix.md). Do not downgrade.
+Update plugin version per [toolchain-matrix.md](toolchain-matrix.md). Gradle coordinate `com.google.cloud.tools.jib`; Maven coordinate `com.google.cloud.tools:jib-maven-plugin`. Do not downgrade.
 
 ### 3.5 — Local JDK configuration + compile check
 
-If JDK `TO_VERSION` was discovered in Preconditions, set it for the session (PowerShell `$env:JAVA_HOME = "..."` / bash `export JAVA_HOME=...`) and run:
+If JDK `TO_VERSION` was discovered in Preconditions, set it for the session (PowerShell `$env:JAVA_HOME = "..."` / bash `export JAVA_HOME=...`) and run the **"compile main only"** command from [build-tool-matrix.md](build-tool-matrix.md) §2:
 
 ```bash
+# Gradle
 ./gradlew clean compileJava --no-daemon
+# Maven
+./mvnw -q clean compile
 ```
 
 If JDK was not found locally, **skip this step entirely** and proceed to Phase 4. CI will validate compilation on push.
@@ -283,15 +332,15 @@ If JDK was not found locally, **skip this step entirely** and proceed to Phase 4
 
 ## PHASE 4 — Dependency Updates (WRITE)
 
-Apply only the upgrades flagged in Phase 2. Patterns from the original runbook still apply:
+Apply only the upgrades flagged in Phase 2. Use the declaration shapes for the detected build tool from [build-tool-matrix.md](build-tool-matrix.md) §5. The patterns are build-tool-neutral:
 
-- **Pattern A** — Explicit version upgrade (bump the version string).
+- **Pattern A** — Explicit version upgrade (bump the version string / `<version>` element).
 - **Pattern B** — Remove version pin to let a BOM manage it (when the BOM in the project covers the artifact at a compatible version).
 - **Pattern C** — Replace artifact (e.g., `jackson-module-afterburner` → `jackson-module-blackbird` on 17→21).
 - **Pattern D** — Raise BOM version to align all sub-modules (BOM split fix).
 - **Pattern E** — Remove an artifact entirely (e.g., `mockito-inline` on Mockito 5 upgrade).
 
-After applying, run `./gradlew dependencies --configuration runtimeClasspath --no-daemon` (or its Maven equivalent if a Maven sibling plugin is added later) and scan for `old -> new` lines within every BOM family present. Resolve every split before proceeding. If the local dependency tree cannot run, perform the Maven Central POM lookup per [compatibility/_common.md](compatibility/_common.md) section 1.
+After applying, run the **"resolve dependency tree"** command from [build-tool-matrix.md](build-tool-matrix.md) §2 (`./gradlew dependencies ...` or `./mvnw dependency:tree -Dverbose`) and scan for `old -> new` / omitted-for-conflict lines within every BOM family present. Resolve every split before proceeding. If the local dependency tree cannot run, perform the Maven Central POM lookup per [compatibility/_common.md](compatibility/_common.md) section 1.
 
 ---
 
@@ -308,7 +357,10 @@ Apply only:
 After applying:
 
 ```bash
+# Gradle
 ./gradlew clean build -x test --no-daemon
+# Maven
+./mvnw -q clean test-compile
 ```
 
 Skip if no local JDK.
@@ -328,7 +380,7 @@ Use [image-convention.md](image-convention.md) to validate or auto-derive `NEW_B
 Grep for any flag containing the old Java version path:
 
 ```bash
-grep -rE "java-?(${FROM_VERSION})|jdk-?(${FROM_VERSION})" gradle/ build.gradle build.gradle.kts
+grep -rE "java-?(${FROM_VERSION})|jdk-?(${FROM_VERSION})" gradle/ build.gradle build.gradle.kts pom.xml
 ```
 
 If found, inspect the new image to find the actual JRE path:
@@ -361,30 +413,56 @@ For every reusable workflow / pipeline include referenced (`uses:`, `include:`, 
 
 Skip locally if JDK `TO_VERSION` not available — rely on CI.
 
+### 8.1 — Capture the pre-upgrade test baseline
+
+Before trusting any post-upgrade failure, establish which tests were **already** failing on `FROM_VERSION` so the report never blames the upgrade for pre-existing red tests. Use whichever is cheapest and available, in order:
+
+1. A known-green CI status on the base branch (cite the run), or
+2. A quick build on the base commit with the **old** JDK (`git stash` any changes, run the build tool's test task, record the failing set), or
+3. If neither is feasible, mark the baseline as `UNKNOWN` and treat every failure as upgrade-induced until proven otherwise.
+
+Record the baseline failing set (test class + method) for use in 8.3.
+
+### 8.2 — Full build
+
 ```bash
 java -version   # confirm correct version active
+# Gradle
 ./gradlew clean build --no-daemon
+# Maven
+./mvnw clean install
 ```
 
 ### 8.3 — Aggregate test results
 
+Use the test-results location for the detected build tool from [build-tool-matrix.md](build-tool-matrix.md) §7 (Gradle: `build/test-results/test/*.xml`; Maven: `target/surefire-reports/TEST-*.xml`, recursed per module).
+
 ```powershell
-# Windows
+# Windows — Gradle
 Get-ChildItem "build/test-results/test/*.xml" | ForEach-Object { [xml]$x = Get-Content $_; $x.testsuite } | Measure-Object -Property tests,failures,errors -Sum | Select-Object Property, Sum
+# Windows — Maven
+Get-ChildItem "target/surefire-reports/TEST-*.xml" -Recurse | ForEach-Object { [xml]$x = Get-Content $_; $x.testsuite } | Measure-Object -Property tests,failures,errors -Sum | Select-Object Property, Sum
 ```
 
 ```bash
-# Linux/macOS
+# Linux/macOS — set GLOB to the build tool's results path (build/test-results/test/*.xml or **/target/surefire-reports/TEST-*.xml)
 python3 -c "
-import glob, xml.etree.ElementTree as ET
+import glob, sys, xml.etree.ElementTree as ET
 t=f=e=0
-for fp in glob.glob('build/test-results/test/*.xml'):
+for fp in glob.glob(sys.argv[1], recursive=True):
     r=ET.parse(fp).getroot(); t+=int(r.get('tests',0)); f+=int(r.get('failures',0)); e+=int(r.get('errors',0))
 print(f'Tests: {t}, Failures: {f}, Errors: {e}')
-"
+" "$GLOB"
 ```
 
 Expected: zero failures, zero errors. Diagnose any failure before proceeding.
+
+**Triage every failure against the 8.1 baseline** and report two disjoint buckets:
+
+- **Pre-existing** — the same test (class + method) was already failing on `FROM_VERSION`, or is unrelated to the upgrade. Leave unchanged; document it in the report so reviewers aren't surprised. Do **not** edit code to chase these.
+- **Upgrade-induced** — a test that passed on the baseline but fails now, or any new compilation/runtime failure caused by the JDK or a bumped dependency. These must be fixed (behaviour-preserving) before the PR, or escalated as blocking if a fix isn't safe.
+
+If the baseline is `UNKNOWN`, label the bucket `unverified` and recommend the reviewer confirm against CI history. The build is only considered green when there are zero **upgrade-induced** failures.
 
 ### 8.4 — Commit, push, open PR
 
@@ -446,10 +524,10 @@ Commit the report per `report.separate_commit` from conventions, push, and (if `
 | File | Phase | Change |
 |---|---|---|
 | (git) | 0 | Branch `<branch.name>` created from `<branch.base>` |
-| `build.gradle` (every module) | 3 | Java toolchain `<TO_VERSION>`; plugin versions |
-| `gradle/wrapper/gradle-wrapper.properties` | 3 | Gradle `<recommended>` |
+| Build files (every module: `build.gradle*` or `pom.xml`) | 3 | Java level `<TO_VERSION>`; plugin versions |
+| Wrapper props (`gradle-wrapper.properties` or `maven-wrapper.properties`) + scripts | 3 | Build tool `<recommended>` |
 | JaCoCo config (if present) | 3 | `<min-from-toolchain-matrix>` |
-| Dependency files (per Phase 2) | 4 | Per Phase 2 only |
+| Dependency declarations (per Phase 2) | 4 | Per Phase 2 only |
 | Container config (if present) | 6 | New base image; updated JRE path; removed deprecated flags |
 | CI/CD workflow files (per Phase 1.2) | 7 | `<TO_VERSION>` |
 | Java source files (per Phase 5) | 5 | Imports / test fixes per Phase 2 only |
@@ -467,4 +545,4 @@ Universal failure modes the agent must always check are documented in [compatibi
 
 ---
 
-_This runbook is a generic orchestrator. Version-specific knowledge lives in [compatibility/](compatibility/) and [toolchain-matrix.md](toolchain-matrix.md). Conventions live in [conventions.md](conventions.md). CI discovery patterns live in [ci-discovery.md](ci-discovery.md). Container image rules live in [image-convention.md](image-convention.md). Update those files — not this one — when adding new Java versions, libraries, CI systems, or team conventions._
+_This runbook is a generic orchestrator. Build-tool-specific commands and file paths live in [build-tool-matrix.md](build-tool-matrix.md). Version-specific knowledge lives in [compatibility/](compatibility/) and [toolchain-matrix.md](toolchain-matrix.md). Conventions live in [conventions.md](conventions.md). CI discovery patterns live in [ci-discovery.md](ci-discovery.md). Container image rules live in [image-convention.md](image-convention.md). Update those files — not this one — when adding new Java versions, build tools, libraries, CI systems, or team conventions._

@@ -1,12 +1,12 @@
 ---
 agent: agent
-description: "Upgrade a Gradle-based Java service from any Java version to any newer Java version (8→11, 8→21, 11→17, 17→21, 17→25, etc.). Interactive — asks for FROM_VERSION, TO_VERSION, and NEW_BASE_IMAGE if missing. Generates an Impact Report and waits for approval before making changes."
+description: "Upgrade a Gradle- or Maven-based Java service from any Java version to any newer Java version (8→11, 8→21, 11→17, 17→21, 17→25, etc.). Interactive — asks for FROM_VERSION, TO_VERSION, and NEW_BASE_IMAGE if missing. Generates an Impact Report and waits for approval before making changes."
 tools: ['changes', 'codebase', 'editFiles', 'extensions', 'fetch', 'findTestFiles', 'githubRepo', 'new', 'problems', 'runCommands', 'runTasks', 'search', 'searchResults', 'terminalLastCommand', 'terminalSelection', 'usages']
 ---
 
-# /java-upgrade — Gradle Java Version Upgrade (any-to-any)
+# /java-upgrade — Java Version Upgrade (any-to-any, Gradle & Maven)
 
-You are a senior Java platform engineer executing the **Gradle Java Version Upgrade** workflow on the currently active repository. This prompt supports any source version to any target version (8→11, 8→17, 8→21, 11→17, 11→21, 17→21, 17→25, 21→25, …) via the modular hop-matrix architecture in this repo.
+You are a senior Java platform engineer executing the **Java Version Upgrade** workflow on the currently active repository. This prompt supports any source version to any target version (8→11, 8→17, 8→21, 11→17, 11→21, 17→21, 17→25, 21→25, …) via the modular hop-matrix architecture in this repo, and works on both **Gradle** and **Maven** projects — the build tool is detected automatically in Phase 1.
 
 ---
 
@@ -26,7 +26,7 @@ For any missing value, ask the user one at a time.
 |---|---|
 | `--no-pr` | Apply all file changes and commits but skip push/PR creation |
 | `--strict` | Pause for approval after **every** WRITE phase (3, 4, 5, 6, 7) — default is a single gate after Phase 2 |
-| `--skip-local-build` | Don't run `./gradlew build` locally even if a JDK is available — rely on CI |
+| `--skip-local-build` | Don't run the local build (`./gradlew build` / `./mvnw install`) even if a JDK is available — rely on CI |
 | `--branch <name>` | Override the branch name (default from `conventions.md`) |
 | `--target <branch>` | Override the PR base branch |
 | `--ticket <id>` | Provide a ticket ID if branch/commit templates contain `{TICKET}` |
@@ -48,6 +48,7 @@ Before doing anything else, read these files in full. They parameterize the work
 **Orchestrator and universal knowledge** (always load):
 
 - #file:../../plugins/java-upgrade/skills/java-upgrade/runbook.md
+- #file:../../plugins/java-upgrade/skills/java-upgrade/build-tool-matrix.md
 - #file:../../plugins/java-upgrade/skills/java-upgrade/compatibility/_resolver.md
 - #file:../../plugins/java-upgrade/skills/java-upgrade/compatibility/_common.md
 - #file:../../plugins/java-upgrade/skills/java-upgrade/toolchain-matrix.md
@@ -83,7 +84,7 @@ Use the available tools as follows:
 - `codebase`, `search`, `usages`, `findTestFiles`, `searchResults` — for Phase 1 (discovery) and Phase 2 (compatibility analysis).
 - `fetch` — to verify release notes / Maven Central metadata when the runbook asks you to "verify, don't assume".
 - `editFiles` — for WRITE phases (3, 4, 5, 6, 7, 11). Show diffs before applying when in `--strict` mode.
-- `runCommands` / `runTasks` — for `./gradlew clean build`, `git`, and `gh`/`glab`/`az` commands in Phases 0 and 8.
+- `runCommands` / `runTasks` — for the build-tool commands (`./gradlew clean build` / `./mvnw clean install`), `git`, and `gh`/`glab`/`az` commands in Phases 0 and 8.
 - `problems` — after Phase 8 to surface remaining compile/test issues.
 
 ---
@@ -95,13 +96,14 @@ After completing **Phase 1 (Discovery)** and **Phase 2 (Compatibility Analysis)*
 1. Present a single consolidated **Impact Report** containing:
    - Effective conventions resolved from `conventions.md` + any repo overrides
    - Hop chain and matrix files loaded
-   - Toolchain decisions (Gradle / JaCoCo / Jib target versions per `toolchain-matrix.md`)
-   - Repo identity (name, default branch, single/multi-module)
-   - Every dependency that will change (artifact, old → new, severity, reason, evidence URL)
+   - Project type (deployable service | library / shared artifact) and whether the container phase will run
+   - Toolchain decisions (build tool + JaCoCo / Jib target versions per `toolchain-matrix.md`)
+   - Repo identity (name, default branch, single/multi-module, build tool)
+   - Every dependency that will change (artifact, old → new, severity, risk note, reason, evidence URL)
    - Every source file that will be edited (path + summary + severity)
    - Every CI/CD file that will be edited (file + parameter + old/new + classification: build vs promote)
    - Every container / Jib / Dockerfile change
-   - Files-to-modify count + one-line risk summary
+   - Files-to-modify count + **overall risk classification (Low / Medium / High)** with one-line rationale
 2. End with this exact prompt:
 
    > **Approval required**: reply `approve` to proceed with all WRITE phases, `cancel` to abort, or list specific items you want changed/removed from the plan before I continue.
@@ -146,7 +148,7 @@ Post a final summary message containing:
 5. **Hop-chain union.** For multi-hop jumps, apply the union of every matrix in the chain and pick the highest version floor when libraries appear in multiple matrices.
 6. **Both src AND test trees.** Every source-pattern grep runs against `src/main/java` **and** every test source root (`src/test/java`, `src/integrationTest/java`, etc.).
 7. **Respect conventions.** Use the branch/commit/PR style from `conventions.md` + any `.java-upgrade/overrides.md` in the target repo + any inline flag overrides.
-8. **Gradle only.** If you detect a pure-Maven project (`pom.xml` present and no `build.gradle`/`.kts`), stop and inform the user that this prompt does not support Maven yet.
+8. **Build tool is auto-detected.** Detect Gradle (`build.gradle`/`.kts` + `gradlew`) or Maven (`pom.xml` + `mvnw`) per `build-tool-matrix.md` §1, then resolve every concrete command, file shape, and test-results path from that file. Never hardcode Gradle-only or Maven-only commands in this prompt.
 
 ---
 

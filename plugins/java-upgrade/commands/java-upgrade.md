@@ -1,5 +1,5 @@
 ---
-description: Upgrade a Gradle-based Java service from any Java version to any newer Java version (8→11, 8→21, 11→17, 17→21, 17→25, etc.). Interactive — asks for FROM_VERSION, TO_VERSION, and NEW_BASE_IMAGE if missing. Generates an Impact Report and waits for approval before making changes.
+description: Upgrade a Gradle- or Maven-based Java service from any Java version to any newer Java version (8→11, 8→21, 11→17, 17→21, 17→25, etc.). Interactive — asks for FROM_VERSION, TO_VERSION, and NEW_BASE_IMAGE if missing. Generates an Impact Report and waits for approval before making changes.
 argument-hint: "[FROM_VERSION] [TO_VERSION] [NEW_BASE_IMAGE]"
 allowed-tools:
   - Read
@@ -12,9 +12,9 @@ allowed-tools:
   - Task
 ---
 
-# /java-upgrade — Gradle Java Version Upgrade (any-to-any)
+# /java-upgrade — Java Version Upgrade (any-to-any, Gradle & Maven)
 
-You are executing the **Gradle Java Version Upgrade** workflow on the currently active repository. This command supports any source version to any target version (8→11, 8→17, 8→21, 11→17, 11→21, 17→21, 17→25, 21→25, …) via the modular hop-matrix architecture in this plugin.
+You are executing the **Java Version Upgrade** workflow on the currently active repository. This command supports any source version to any target version (8→11, 8→17, 8→21, 11→17, 11→21, 17→21, 17→25, 21→25, …) via the modular hop-matrix architecture in this plugin, and works on both **Gradle** and **Maven** projects — the build tool is detected automatically in Phase 1.
 
 ## Step 0 — Collect and validate inputs
 
@@ -34,7 +34,7 @@ For any missing argument, ask the user one at a time.
 |---|---|
 | `--no-pr` | Apply all file changes and commits but skip push/PR creation |
 | `--strict` | Pause for approval after **every** WRITE phase (3, 4, 5, 6, 7) — default is a single gate after Phase 2 |
-| `--skip-local-build` | Don't run `./gradlew build` locally even if a JDK is available — rely on CI |
+| `--skip-local-build` | Don't run the local build (`./gradlew build` / `./mvnw install`) even if a JDK is available — rely on CI |
 | `--branch <name>` | Override the branch name (default from `conventions.md`) |
 | `--target <branch>` | Override the PR base branch |
 | `--ticket <id>` | Provide a ticket ID if branch/commit templates contain `{TICKET}` |
@@ -43,7 +43,7 @@ For any missing argument, ask the user one at a time.
 
 - `FROM_VERSION` and `TO_VERSION` must both be positive integers.
 - `TO_VERSION` must be strictly greater than `FROM_VERSION` (this command does not downgrade — fail with a clear error if not).
-- For `NEW_BASE_IMAGE`, consult `${CLAUDE_PLUGIN_ROOT}/skills/java-upgrade/image-convention.md`. That file defines the canonical pattern, validation regex, auto-derivation rule (swap only the `javaN` segment), and the "skip image entirely" conditions (no Dockerfile + no Jib + no `sourceImage` in `gradle.properties`).
+- For `NEW_BASE_IMAGE`, consult `${CLAUDE_PLUGIN_ROOT}/skills/java-upgrade/image-convention.md`. That file defines the canonical pattern, validation regex, auto-derivation rule (swap only the `javaN` segment), and the "skip image entirely" conditions (no Dockerfile + no Jib + no `sourceImage` in the build properties).
   - If the repo already declares a `sourceImage` matching the canonical shape, **auto-derive** the new image and ask the user to confirm with `yes`.
   - If the user pastes a value whose `javaN` segment does not equal `TO_VERSION`, warn and ask them to correct it.
   - If discovery later finds no container configuration, skip Phase 6 entirely.
@@ -56,6 +56,7 @@ Read these files in full **before doing anything else**. They parameterize the w
 
 ```
 ${CLAUDE_PLUGIN_ROOT}/skills/java-upgrade/runbook.md
+${CLAUDE_PLUGIN_ROOT}/skills/java-upgrade/build-tool-matrix.md
 ${CLAUDE_PLUGIN_ROOT}/skills/java-upgrade/compatibility/_resolver.md
 ${CLAUDE_PLUGIN_ROOT}/skills/java-upgrade/compatibility/_common.md
 ${CLAUDE_PLUGIN_ROOT}/skills/java-upgrade/compatibility/java-<N>-to-<M>.md   (every file in the resolved hop chain)
@@ -79,13 +80,14 @@ After completing **Phase 1 (Discovery)** and **Phase 2 (Compatibility Analysis)*
 1. Present a single consolidated **Impact Report** containing:
    - Effective conventions resolved from `conventions.md` + any repo overrides
    - Hop chain and matrix files loaded
-   - Toolchain decisions (Gradle/JaCoCo/Jib target versions per `toolchain-matrix.md`)
-   - Repo identity (name, default branch, single/multi-module)
-   - Every dependency that will change (artifact, old → new, severity, reason, evidence URL)
+   - Project type (deployable service | library / shared artifact) and whether the container phase will run
+   - Toolchain decisions (build tool + JaCoCo/Jib target versions per `toolchain-matrix.md`)
+   - Repo identity (name, default branch, single/multi-module, build tool)
+   - Every dependency that will change (artifact, old → new, severity, risk note, reason, evidence URL)
    - Every source file that will be edited (path + summary + severity)
    - Every CI/CD file that will be edited (file + parameter + old/new + classification: build vs promote)
    - Every container/Jib/Dockerfile change
-   - Files-to-modify count + one-line risk summary
+   - Files-to-modify count + **overall risk classification (Low / Medium / High)** with one-line rationale
 2. End with this exact prompt:
 
    > **Approval required**: reply `approve` to proceed with all WRITE phases, `cancel` to abort, or list specific items you want changed/removed from the plan before I continue.

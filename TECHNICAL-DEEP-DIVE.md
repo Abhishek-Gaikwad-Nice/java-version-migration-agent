@@ -4,7 +4,7 @@
 
 ## What We Built
 
-A knowledge-driven AI agent that performs Java version upgrades end-to-end on any Gradle-based service. It's not a script, not a Gradle plugin, not a one-off prompt — it's a structured system of rules, compatibility matrices, and verification procedures that an AI assistant follows precisely.
+A knowledge-driven AI agent that performs Java version upgrades end-to-end on any Gradle- or Maven-based service. It's not a script, not a build-tool plugin, not a one-off prompt — it's a structured system of rules, compatibility matrices, and verification procedures that an AI assistant follows precisely. The build tool is auto-detected, and every build-tool-specific command or file shape is resolved through a single `build-tool-matrix.md` abstraction.
 
 It works in **GitHub Copilot** (VS Code) and **Claude Code** — same knowledge base, two delivery channels. Any engineer on the team can run it by typing `"upgrade Java 17 to 21"` in their IDE.
 
@@ -102,9 +102,9 @@ Both channels consume the identical knowledge layer. Functional equivalence is a
 
 **Execution (after approval)** — Applies all changes in one pass:
 
-- Upgrades Gradle wrapper (full regeneration of scripts + jar)
-- Sets the Java toolchain block to the target version
-- Updates every file referencing the old Java version (`gradle.properties`, ext blocks, YAML, etc.)
+- Upgrades the build-tool wrapper (Gradle: full regeneration of scripts + jar; Maven: `mvnw` wrapper refresh)
+- Sets the Java toolchain/release to the target version (Gradle toolchain block or Maven `<maven.compiler.release>` / parent POM)
+- Updates every file referencing the old Java version (`gradle.properties`, ext blocks, `pom.xml` properties, YAML, etc.)
 - Bumps dependencies to their required version floors
 - Removes redundant version pins that BOMs already manage
 - Replaces or removes incompatible plugins
@@ -131,6 +131,7 @@ Both channels consume the identical knowledge layer. Functional equivalence is a
 - **Separation of concerns:** The runbook never contains version-specific data. Version-specific behaviour lives only in matrix files. Adding Java 25→29 means one new matrix + one line in `_resolver.md` — the runbook doesn't change.
 - **Hop-chaining:** Request Java 8→21? The resolver composes `[8→11, 11→17, 17→21]`, loads all three matrices, takes the union of findings with "highest floor wins" for version conflicts.
 - **Dual-target delivery:** Same knowledge base, two shells. Copilot uses `#file:` references + agent mode. Claude uses `$CLAUDE_PLUGIN_ROOT` paths + Task sub-agents.
+- **Build-tool abstraction:** The runbook and universal rules never branch on Gradle vs Maven. Every concrete command, file name, output dir, and test-results path is resolved through `build-tool-matrix.md`. Adding a third build tool = one new column there.
 
 ```
 ┌─────────────────────────────────────────────────────────┐
@@ -148,12 +149,13 @@ Both channels consume the identical knowledge layer. Functional equivalence is a
 │   runbook.md              ← Phase orchestrator (generic) │
 │   compatibility/                                         │
 │     _resolver.md          ← Hop-chain compositor         │
-│     _common.md            ← 16 universal rules           │
+│     _common.md            ← 16 rules + pitfalls digest  │
 │     java-8-to-11.md       ← Hop-specific matrix          │
 │     java-11-to-17.md      ← Hop-specific matrix          │
 │     java-17-to-21.md      ← Hop-specific matrix          │
 │     java-21-to-25.md      ← Hop-specific matrix          │
-│   toolchain-matrix.md     ← Gradle/JaCoCo/Jib floors     │
+│   build-tool-matrix.md    ← Gradle ⇄ Maven abstraction  │
+│   toolchain-matrix.md     ← Gradle/Maven/JaCoCo/Jib floors│
 │   ci-discovery.md         ← CI system detection patterns │
 │   conventions.md          ← Branch/commit/PR formatting  │
 │   image-convention.md     ← Container image rules        │
@@ -168,12 +170,12 @@ Both channels consume the identical knowledge layer. Functional equivalence is a
 |---|---|
 | `runbook.md` | The master orchestrator. Contains the 11-phase workflow (discovery → analysis → approval gate → execution → validation → report). Completely version-agnostic — no hardcoded Java versions, library names, or team-specific conventions. Think of it as the "how to do an upgrade" playbook that never changes when new Java versions come out. |
 | `compatibility/_resolver.md` | The hop-chain algorithm. Given FROM and TO, determines which intermediate hops are needed (e.g., 8→21 requires [8→11, 11→17, 17→21]), loads all relevant matrix files, and defines the conflict resolution rule: highest floor wins. |
-| `compatibility/_common.md` | The 16 universal rules that apply to every upgrade regardless of version pair. Encodes failure patterns discovered from real production incidents. The most frequently updated file — every real-world test adds knowledge here. |
+| `compatibility/_common.md` | The 16 universal rules that apply to every upgrade regardless of version pair, plus a consolidated known-pitfalls digest (section 17). Encodes failure patterns discovered from real production incidents. The most frequently updated file — every real-world test adds knowledge here. |
 | `compatibility/java-8-to-11.md` | Hop matrix for Java 8→11. Module system impact (JPMS), removed `javax.*` packages that moved to standalone JARs, `sun.misc.Unsafe` access changes, minimum library versions (e.g., Lombok ≥1.18.4), Gradle 5+ requirement. |
 | `compatibility/java-11-to-17.md` | Hop matrix for Java 11→17. Strong encapsulation of JDK internals (`--illegal-access=deny` default), SecurityManager deprecation, `javax.annotation` removal, Nashorn removal, `--add-opens` for reflection-heavy frameworks, Gradle 7.3+ floor. |
 | `compatibility/java-17-to-21.md` | Hop matrix for Java 17→21. SecurityManager removal, `Thread.stop/suspend/resume` removal, Finalize deprecation for removal, Lombok ≥1.18.30, Mockito 5, ByteBuddy ≥1.14, virtual threads opportunity, Gradle 8.5+ floor. |
 | `compatibility/java-21-to-25.md` | Hop matrix for Java 21→25. Primitive type patterns, value classes preview graduation, further `sun.misc` removals, Sequenced Collections API changes, Gradle/library floors for class file version 69. |
-| `toolchain-matrix.md` | Lookup table keyed by TO_VERSION specifying minimum Gradle wrapper, JaCoCo, and Jib versions. Keeps version numbers out of the runbook. |
+| `toolchain-matrix.md` | Lookup table keyed by TO_VERSION specifying minimum Gradle wrapper, Maven + plugin, JaCoCo, and Jib versions. Keeps version numbers out of the runbook. |
 | `ci-discovery.md` | Detection patterns for every CI system (Jenkins, GitHub Actions, GitLab CI, Azure DevOps, CircleCI, Buildkite, Drone, TravisCI). Lists file paths, pipeline classification (build vs promotion vs deploy-only), and exact key/value patterns. |
 | `conventions.md` | All team-configurable formatting: branch naming, commit style, PR title/labels/reviewers/draft, report filename, commit granularity. Defines defaults and the override mechanism (`.java-upgrade/overrides.md` in target repo). |
 | `image-convention.md` | Rules for deriving and validating container base images. Corporate ECR registries, vendor/version segment patterns, auto-derivation from FROM→TO substitution, when to prompt user vs auto-resolve. |
@@ -203,13 +205,13 @@ Rules from all three matrices are applied. Where multiple matrices set a floor f
 | Area | What the Agent Does |
 |---|---|
 | **Java version** | Any-to-any: 8→11, 11→17, 17→21, 21→25, or multi-hop (8→21) via hop-chaining |
-| **Build tool** | Full Gradle major upgrade — wrapper regen, deprecated API replacements, DSL migrations |
+| **Build tool** | Auto-detected Gradle **or** Maven; full major upgrade — wrapper regen, deprecated API/plugin replacements, DSL / POM migrations |
 | **Plugins** | Every plugin verified for compatibility; unmaintained ones replaced with modern alternatives |
 | **Dependencies** | Matrix-driven version floors + BOM split detection via POM fetch + redundant pin removal |
 | **Containers** | Dockerfiles, Jib configs, JVM flag paths, base images — verifies, never fabricates |
 | **CI/CD** | Jenkins, GitHub Actions, GitLab CI, Azure DevOps, CircleCI, Buildkite — updates build/test jobs only |
 | **Source code** | Package renames, mock framework upgrades — only what Phase 2 analysis flags |
-| **Multi-module** | Monorepos with shared build scripts, per-module overrides, subproject inheritance |
+| **Multi-module** | Monorepos with shared build scripts, per-module overrides, subproject inheritance, Maven reactor + parent-POM-first resolution |
 | **Dead code** | Unused vars, orphan files, sunset repos — cleaned in the same PR, not deferred |
 | **Validation** | Local build if JDK available; CI-reliant otherwise; test result parsing |
 | **Audit trail** | Generates `JAVA_UPGRADE_REPORT.md` with every change, reason, evidence URL |
@@ -262,7 +264,6 @@ Rules from all three matrices are applied. Where multiple matrices set a floor f
 - **Framework major upgrades** (Spring Boot 2→3, javax→jakarta) — hard stops with a message
 - **Business logic changes** — zero by design
 - **Source modernization** (records, pattern matching, virtual threads) — reports only, never applies
-- **Maven projects** — Gradle only (architecture supports extension)
 - **Proprietary plugin internals** — flags for team review, doesn't guess
 
 ---
@@ -273,7 +274,7 @@ Rules from all three matrices are applied. Where multiple matrices set a floor f
 
 1. Create `compatibility/java-25-to-29.md` following the existing matrix format
 2. Update `_resolver.md` — add `25` to `HOP_BOUNDARIES` and add the new hop row to the hop table
-3. Update `toolchain-matrix.md` with Gradle/JaCoCo/Jib floors for Java 29
+3. Update `toolchain-matrix.md` with Gradle/Maven/JaCoCo/Jib floors for Java 29
 4. No changes needed to `runbook.md`, `SKILL.md`, the slash command, or the Copilot prompt
 
 ### Adding a new universal rule

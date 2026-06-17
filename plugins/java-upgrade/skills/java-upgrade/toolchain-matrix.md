@@ -1,6 +1,8 @@
-# Toolchain Matrix — Gradle, JaCoCo, Jib, Maven Minimums by Java Target
+# Toolchain Matrix — Gradle, Maven, JaCoCo, Jib Minimums by Java Target
 
 The agent reads this file to decide what version of each build tool / plugin is required given the user's `TO_VERSION`. These thresholds depend **only** on `TO_VERSION` — they are independent of `FROM_VERSION` and of the hop chain.
+
+The agent first detects the build tool (see [build-tool-matrix.md](build-tool-matrix.md) §1), then reads the **Gradle** or **Maven** table below accordingly. The JaCoCo and Jib tables apply to both tools (the plugin coordinate differs; the version floor does not).
 
 The agent matches the user's `TO_VERSION` to a row in each table. If `TO_VERSION` is between rows (e.g., 19), use the next-higher row's minimum that covers it (the "minimum" column reflects "supports this Java level").
 
@@ -58,26 +60,34 @@ If the project uses Jib for both Maven and Gradle, the same minimums apply — t
 
 ---
 
-## Maven minimums (if the project ever migrates / for reference)
+## Maven minimums
 
-This plugin currently focuses on Gradle, but if a Maven sibling plugin is added later, here are the corresponding minimums:
+Applies when the detected build tool is Maven. The agent updates the Maven wrapper (`./mvnw -N wrapper:wrapper -Dmaven=<RECOMMENDED>`) and the companion plugins below.
 
-| `TO_VERSION` | Minimum Maven | Notes |
-|---|---|---|
-| 8 | 3.3 | |
-| 11 | 3.5.0 | |
-| 17 | 3.8.1 | First-class Java 17 build support |
-| 21 | 3.9.0 | |
-| 25 | 3.9.6 | |
+| `TO_VERSION` | Minimum Maven | Recommended Maven | Notes |
+|---|---|---|---|
+| 8 | 3.3 | 3.8.x | |
+| 11 | 3.5.0 | 3.8.x | |
+| 17 | 3.8.1 | 3.8.8 or 3.9.x | First-class Java 17 build support |
+| 21 | 3.9.0 | 3.9.6 or newer | |
+| 22 | 3.9.0 | 3.9.6+ | |
+| 23 | 3.9.4 | 3.9.9+ | (verify current) |
+| 24 | 3.9.6 | 3.9.9+ | (verify current) |
+| 25 | 3.9.6 | latest 3.9.x or 4.x | Java 25 LTS — verify current latest Maven |
 
-Companion plugins to bump alongside Maven:
+Companion plugins to bump alongside Maven (these are the ones that most often block a Java upgrade):
 
-| Plugin | Min version for Java 21 | Min for Java 25 |
-|---|---|---|
-| `maven-compiler-plugin` | 3.11.0 | 3.13.0+ |
-| `maven-surefire-plugin` | 3.2.5 | 3.3+ |
-| `maven-failsafe-plugin` | 3.2.5 | 3.3+ |
-| `maven-shade-plugin` | 3.5.0 | 3.6.0+ |
+| Plugin | Min for Java 17 | Min for Java 21 | Min for Java 25 |
+|---|---|---|---|
+| `maven-compiler-plugin` | 3.10.0 | 3.11.0 | 3.13.0+ |
+| `maven-surefire-plugin` | 3.0.0 | 3.2.5 | 3.3+ |
+| `maven-failsafe-plugin` | 3.0.0 | 3.2.5 | 3.3+ |
+| `maven-shade-plugin` | 3.4.0 | 3.5.0 | 3.6.0+ |
+| `maven-enforcer-plugin` | 3.1.0 | 3.4.0 | 3.5+ |
+
+When the project inherits from a **corporate/platform parent POM**, the parent typically pins these plugin versions centrally — upgrade the parent POM version first (see [build-tool-matrix.md](build-tool-matrix.md) §4, parent-POM-first rule) and only override a child when necessary.
+
+When `TO_VERSION` is **strictly higher** than the rows above, recommend the latest stable Maven release available at run time. Verify against https://maven.apache.org/download.cgi if uncertain.
 
 ---
 
@@ -85,10 +95,10 @@ Companion plugins to bump alongside Maven:
 
 When applying **Phase 3 (Toolchain Upgrade)**, the agent:
 
-1. Reads this file.
-2. Looks up `TO_VERSION` in the **Gradle** table → applies the *recommended* version (not the minimum) to `gradle/wrapper/gradle-wrapper.properties` via `./gradlew wrapper --gradle-version=<RECOMMENDED>`. Falls back to minimum if recommended is unreleased.
-3. If JaCoCo is present in the project, looks up `TO_VERSION` in the **JaCoCo** table → updates `jacoco { toolVersion = "<MIN_OR_HIGHER>" }`. Does not downgrade — if the project already pins a version equal or higher, leave it.
-4. If Jib is present, looks up `TO_VERSION` in the **Jib** table → updates the plugin version.
+1. Reads this file and detects the build tool ([build-tool-matrix.md](build-tool-matrix.md) §1).
+2. **Gradle:** looks up `TO_VERSION` in the **Gradle** table → applies the *recommended* version to the wrapper via `./gradlew wrapper --gradle-version=<RECOMMENDED>`. **Maven:** looks up `TO_VERSION` in the **Maven** table → updates the wrapper via `./mvnw -N wrapper:wrapper -Dmaven=<RECOMMENDED>` and bumps the companion compiler/surefire/failsafe plugins. Falls back to minimum if recommended is unreleased.
+3. If JaCoCo is present, looks up `TO_VERSION` in the **JaCoCo** table → updates the version (Gradle `jacoco { toolVersion }` / Maven `jacoco-maven-plugin`). Does not downgrade.
+4. If Jib is present, looks up `TO_VERSION` in the **Jib** table → updates the plugin version (Gradle `com.google.cloud.tools.jib` / Maven `jib-maven-plugin`).
 5. If the project's current values are already >= the minimums in this file, **do not modify them** — the user may have intentionally pinned newer versions.
 
 ## Updating this file
@@ -96,8 +106,9 @@ When applying **Phase 3 (Toolchain Upgrade)**, the agent:
 When a new Java release ships:
 
 1. Add a row to the Gradle table once the first Gradle version with toolchain support is released.
-2. Add a row to JaCoCo once a release advertising support for the new Java bytecode lands.
-3. Add a row to Jib once a release ships with the new Java base image manifest support.
-4. Bump the "recommended" cells of older rows opportunistically as new stable releases land.
+2. Add a row to the Maven table once a Maven release (and `maven-compiler-plugin` version) advertising support for the new Java release lands.
+3. Add a row to JaCoCo once a release advertising support for the new Java bytecode lands.
+4. Add a row to Jib once a release ships with the new Java base image manifest support.
+5. Bump the "recommended" cells of older rows opportunistically as new stable releases land.
 
 This file is owned by Platform Engineering. PR with the source URL of any version claim you add (e.g., link to the Gradle release notes or the JaCoCo changelog entry).

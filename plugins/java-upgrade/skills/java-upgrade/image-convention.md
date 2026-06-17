@@ -58,8 +58,8 @@ When auto-derived, **always confirm with the user** rather than silently using i
 Skip `NEW_BASE_IMAGE` entirely if Phase 1 discovery finds:
 
 - No `Dockerfile` in the repository tree
-- No Jib plugin configured in any `build.gradle` / `build.gradle.kts`
-- No `sourceImage` / `baseImage` / similar property in `gradle.properties`
+- No Jib plugin configured in any build file (Gradle `build.gradle`/`build.gradle.kts` or Maven `pom.xml`)
+- No `sourceImage` / `baseImage` / similar property in the build properties (Gradle `gradle.properties` or Maven `pom.xml` `<properties>`)
 
 In that case, Phase 6 (Container Image Update) is skipped end-to-end and the report should explicitly state: **"No container configuration found — base image change not applicable."**
 

@@ -35,7 +35,7 @@ The matrix files capture **each hop in isolation**. The resolver composes the un
 2. Rename to `java-25-to-29.md`.
 3. Fill in the seven required sections (see the template's section headings).
 4. Update [_resolver.md](_resolver.md) — add `25 → 29` to the hop table.
-5. Update [../toolchain-matrix.md](../toolchain-matrix.md) with the Gradle/JaCoCo/Jib minimums for Java 29.
+5. Update [../toolchain-matrix.md](../toolchain-matrix.md) with the Gradle/Maven/JaCoCo/Jib minimums for Java 29.
 6. Open a PR. No code changes anywhere else are needed — the runbook picks it up automatically.
 
 ## What each matrix file MUST contain

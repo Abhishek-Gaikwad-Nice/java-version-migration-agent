@@ -10,7 +10,7 @@ The agent reads this file once at the start of every run. If the repo contains a
 
 | Setting | Default                                | Override key |
 |---|----------------------------------------|---|
-| Feature branch name | `Java-Version-Upgrade-using-plugin`    | `branch.name` |
+| Feature branch name | `Upgrade-Java-Version`                 | `branch.name` |
 | Branch from | repository default branch (autodetected) | `branch.base` |
 | Allow upgrade on existing branch (no new branch) | `false`                                | `branch.in_place` |
 
@@ -19,7 +19,7 @@ The agent reads this file once at the start of every run. If the repo contains a
 ```
 git checkout <default-branch>
 git pull origin <default-branch>
-git checkout -b Java-Version-Upgrade-using-plugin
+git checkout -b Upgrade-Java-Version
 ```
 
 ### Override examples (in `.java-upgrade/overrides.md`)
@@ -149,6 +149,24 @@ report.filename: docs/upgrades/java-{FROM}-to-{TO}.md
 ```
 
 Keys not listed in the override file fall back to the defaults in this file. The agent must tolerate unknown keys (forward compatibility) and emit a warning rather than failing.
+
+---
+
+## Fleet rollout sequencing (multi-repo)
+
+This agent upgrades **one repository per run**. When a whole fleet of related repositories is being moved to a new Java version, the order in which they are upgraded matters, because consumers reference the floors their dependencies publish. Recommended ordering (advisory, build-tool-neutral):
+
+1. **Core / parent / platform artifact first** — the shared build configuration that other repos inherit (e.g., a Maven parent POM, a Gradle convention/`platform` BOM, or a shared build-logic plugin). Aligning Java level + dependency management here lets every downstream repo inherit it.
+2. **Shared / utility libraries next** — internal libraries consumed by services. Publish their upgraded versions so services have a real floor to depend on.
+3. **Deployable services last** — they consume the now-published library versions and own the container/CI/runtime changes.
+
+Within a single repo the same principle applies top-down: a multi-module reactor/aggregator upgrades its parent/root module before its children (see [build-tool-matrix.md](build-tool-matrix.md) §4 parent-first rule).
+
+| Setting | Default | Override key |
+|---|---|---|
+| Fleet ordering | core/parent → shared libs → services | `fleet.order` (comma-separated tiers, advisory only) |
+
+Following this order keeps the "required floor not yet published" bridge (see [compatibility/_common.md](compatibility/_common.md) Pitfall 13) a rare exception rather than the norm.
 
 ---
 

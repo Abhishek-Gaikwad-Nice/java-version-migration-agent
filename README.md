@@ -1,8 +1,10 @@
 # Java Version Upgrade — dual-target (Claude Code + GitHub Copilot)
 
-> **Internal Java-upgrade automation** for Gradle-based services. Supports any source version → any newer target version (8→11, 8→17, 8→21, 11→17, 11→21, 17→21, 17→25, 21→25, …) via a modular hop-matrix architecture.
+> **Internal Java-upgrade automation** for Gradle- and Maven-based services. Supports any source version → any newer target version (8→11, 8→17, 8→21, 11→17, 11→21, 17→21, 17→25, 21→25, …) via a modular hop-matrix architecture. The build tool is auto-detected; all build-tool-specific commands and file shapes live in a single `build-tool-matrix.md` abstraction.
 >
 > **Two delivery surfaces, one source of truth.** Use it in **Claude Code** as an installable plugin OR in **VS Code GitHub Copilot Chat** as a prompt file. Both invoke the same runbook and the same compatibility matrices.
+
+📘 **Peer user guide on Confluence:** [Java Version Upgrade Agent — User Guide](https://nice-ce-cxone-prod.atlassian.net/wiki/spaces/IN/pages/3843720730/Java+Version+Upgrade+Agent+User+Guide)
 
 ---
 
@@ -18,6 +20,7 @@ java-version-migration-agent/
 │       ├── SKILL.md                            ← Claude auto-trigger
 │       ├── runbook.md                          ← phase-by-phase orchestrator
 │       ├── compatibility/                      ← per-hop matrices + resolver
+│       ├── build-tool-matrix.md                ← Gradle ⇄ Maven abstraction
 │       ├── toolchain-matrix.md
 │       ├── ci-discovery.md
 │       ├── conventions.md
@@ -36,6 +39,7 @@ java-version-migration-agent/
 | **Knowledge — orchestrator** | [runbook.md](plugins/java-upgrade/skills/java-upgrade/runbook.md) | ✅ | ✅ |
 | **Knowledge — version-pair compatibility** | [compatibility/](plugins/java-upgrade/skills/java-upgrade/compatibility/) | ✅ | ✅ |
 | **Knowledge — universal patterns** | [compatibility/_common.md](plugins/java-upgrade/skills/java-upgrade/compatibility/_common.md) | ✅ | ✅ |
+| **Knowledge — build tool (Gradle ⇄ Maven)** | [build-tool-matrix.md](plugins/java-upgrade/skills/java-upgrade/build-tool-matrix.md) | ✅ | ✅ |
 | **Knowledge — toolchain** | [toolchain-matrix.md](plugins/java-upgrade/skills/java-upgrade/toolchain-matrix.md) | ✅ | ✅ |
 | **Knowledge — CI** | [ci-discovery.md](plugins/java-upgrade/skills/java-upgrade/ci-discovery.md) | ✅ | ✅ |
 | **Knowledge — conventions** | [conventions.md](plugins/java-upgrade/skills/java-upgrade/conventions.md) | ✅ | ✅ |
@@ -153,7 +157,7 @@ Omit any argument and the command will prompt you for it. Image is only needed i
 |---|---|
 | `--no-pr` | Apply all changes/commits but skip push and PR creation |
 | `--strict` | Pause for approval after every WRITE phase (default is one gate after Phase 2) |
-| `--skip-local-build` | Don't run `./gradlew build` locally — rely on CI |
+| `--skip-local-build` | Don't run the local build (`./gradlew build` / `./mvnw install`) — rely on CI |
 | `--branch <name>` | Override the branch name from `conventions.md` |
 | `--target <branch>` | Override the PR base branch |
 | `--ticket <id>` | Provide a ticket ID for branch/commit templates using `{TICKET}` |
@@ -174,12 +178,12 @@ The skill triggers, asks for any missing inputs, and runs the same workflow.
 | 1 | READ | Discover build files, dependencies, CI/CD across all systems, container config |
 | 2 | READ | Compatibility analysis using the loaded hop matrices + common patterns |
 | — | **GATE** | **Impact Report — agent stops until you reply `approve`** |
-| 3 | WRITE | Gradle wrapper + Java toolchain + JaCoCo + Jib (versions from `toolchain-matrix.md`) |
+| 3 | WRITE | Build-tool wrapper + Java toolchain/release + JaCoCo + Jib (versions from `toolchain-matrix.md`) |
 | 4 | WRITE | Dependency edits — only what Phase 2 flagged, with BOM alignment |
 | 5 | WRITE | Source fixes (renamed packages, missing mocks, redundant loggers) |
 | 6 | WRITE | Container base image + JVM-flag cleanup (skipped if no container config) |
 | 7 | WRITE | CI/CD workflow updates for the detected CI systems (skipped if none) |
-| 8 | VERIFY | `./gradlew clean build`, parse test results, commit/push/PR via detected git host |
+| 8 | VERIFY | Full build (`./gradlew clean build` / `./mvnw clean install`), parse test results, commit/push/PR via detected git host |
 | 9 | — | Post-deploy verification checklist for the team |
 | 10 | ANALYSIS | Optional Java modernization opportunities (union from all loaded matrices) |
 | 11 | WRITE | Generate upgrade report (location from `conventions.md`), commit to branch |
@@ -200,19 +204,19 @@ Nothing else happens until you reply. Revisions trigger another round.
 
 Defaults live in [conventions.md](plugins/java-upgrade/skills/java-upgrade/conventions.md). Override per-repo by adding `.java-upgrade/overrides.md` at the repo root. Override per-invocation via slash-command flags.
 
-| Knob | Default                               | Override |
-|---|---------------------------------------|---|
-| Branch name | `Java-Version-Upgrade-using-plugin-2` | `branch.name` (templates support `{FROM}`, `{TO}`, `{TICKET}`) |
-| Branch base | repo default branch                   | `branch.base` |
-| Commit style | plain                                 | `commit.style: conventional` |
-| Commit granularity | one per WRITE phase                   | `commit.granularity: single` |
-| Sign-off | off                                   | `commit.signoff: true` |
-| PR title | `upgrade Java {FROM} → {TO}`          | `pr.title` |
-| PR draft | off                                   | `pr.draft: true` |
-| Reviewers | none                                  | `pr.reviewers: alice, bob` |
-| Labels | none                                  | `pr.labels: deps, java-upgrade` |
-| Git host CLI | autodetected (`gh`/`glab`/`az`)       | `pr.tool` |
-| Report filename | `JAVA_UPGRADE_REPORT.md`              | `report.filename` |
+| Knob | Default                       | Override |
+|---|-------------------------------|---|
+| Branch name | `Upgrade-Java-Version`        | `branch.name` (templates support `{FROM}`, `{TO}`, `{TICKET}`) |
+| Branch base | repo default branch           | `branch.base` |
+| Commit style | plain                         | `commit.style: conventional` |
+| Commit granularity | one per WRITE phase           | `commit.granularity: single` |
+| Sign-off | off                           | `commit.signoff: true` |
+| PR title | `upgrade Java {FROM} → {TO}`  | `pr.title` |
+| PR draft | off                           | `pr.draft: true` |
+| Reviewers | none                          | `pr.reviewers: alice, bob` |
+| Labels | none                          | `pr.labels: deps, java-upgrade` |
+| Git host CLI | autodetected (`gh`/`glab`/`az`) | `pr.tool` |
+| Report filename | `JAVA_UPGRADE_REPORT.md`      | `report.filename` |
 
 ---
 
@@ -239,14 +243,15 @@ Build vs. promotion workflows are classified separately — promotion/deploy wor
 |---|---|
 | Single-module Gradle (Groovy or Kotlin DSL) | ✅ |
 | Multi-module Gradle | ✅ |
+| Single-module Maven (`pom.xml`) | ✅ |
+| Multi-module Maven (reactor + parent POM) | ✅ (parent-POM-first resolution) |
 | Additional source roots (`integrationTest`, `it`, etc.) | ✅ — all roots grepped |
 | Mixed Java + Kotlin / Groovy modules | ✅ |
 | Spring Boot 2.x / 3.x | ✅ |
 | Kafka Streams services | ✅ (virtual-thread caution flagged) |
 | AWS / Azure / GCP SDK projects | ✅ (BOM split detection is family-agnostic) |
-| Jib containerization | ✅ |
+| Jib containerization | ✅ (Gradle & Maven plugins) |
 | Dockerfile containerization | ✅ |
-| Pure-Maven projects | ❌ — agent detects and refuses; a Maven sibling is on the roadmap |
 
 ---
 
