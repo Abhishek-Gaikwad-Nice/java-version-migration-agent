@@ -222,6 +222,7 @@ Present a consolidated **Impact Report** to the user with:
 - Project type (deployable service | library / shared artifact) — and whether Phase 6 will run
 - Toolchain decisions (Gradle/JaCoCo/Jib target versions)
 - All dependency upgrades planned (artifact, old → new, reason, severity, risk note, evidence URL)
+- **Test-dependency changes called out separately** — every change to a test-scoped library (e.g. JUnit 4→5, Mockito, `mockito-inline` removal, AssertJ, ByteBuddy, the test-runtime engine) gets its own first-class line, because a test-stack change is the most common cause of a green compile that later breaks tests. List artifact, old → new, and what reviewers must re-verify. State `None` explicitly if no test dependency changes.
 - All source file edits planned (path, summary, severity)
 - All container/Jib/Dockerfile edits planned
 - All CI workflow edits planned
@@ -508,7 +509,7 @@ Create the report file at the location and name defined by `report.filename` / `
 The report must contain these sections:
 
 1. **Overview** — service name, FROM/TO versions, dates, branch, PR URL, before/after Gradle/JaCoCo/Jib/base-image
-2. **Dependency Changes** — every modified dependency with old/new versions and reason
+2. **Dependency Changes** — every modified dependency with old/new versions and reason. **Split test-scoped dependencies into their own labelled subsection** ("Test-dependency changes") with, per entry, what behaviour/API changed and what reviewers should re-verify; write `None` if there were no test-dependency changes.
 3. **Source Code Changes** — every modified source file with a one-line description
 4. **CI/CD Changes** — every modified workflow with parameter/old/new
 5. **Issues Encountered** — non-trivial problems and resolutions (none = state "None")

@@ -84,6 +84,7 @@ After completing **Phase 1 (Discovery)** and **Phase 2 (Compatibility Analysis)*
    - Toolchain decisions (build tool + JaCoCo/Jib target versions per `toolchain-matrix.md`)
    - Repo identity (name, default branch, single/multi-module, build tool)
    - Every dependency that will change (artifact, old → new, severity, risk note, reason, evidence URL)
+   - **Test-dependency changes as a separate line item** (JUnit / Mockito / `mockito-inline` / AssertJ / ByteBuddy / test engine, etc.) — old → new + what reviewers must re-verify, or `None`
    - Every source file that will be edited (path + summary + severity)
    - Every CI/CD file that will be edited (file + parameter + old/new + classification: build vs promote)
    - Every container/Jib/Dockerfile change
